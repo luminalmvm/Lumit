@@ -161,6 +161,19 @@ impl Value {
     }
 
     #[must_use]
+    pub fn derived(
+        from: &[&Value],
+        times: &[f64],
+        tol: &[f64],
+        f: impl Fn(f64) -> Vec<f64>,
+    ) -> Value {
+        if from.iter().all(|v| v.is_still()) {
+            return Value::Still(f(0.0));
+        }
+        Value::sampled(times, times.iter().map(|t| f(*t)).collect(), tol)
+    }
+
+    #[must_use]
     pub fn at(&self, t: f64) -> Vec<f64> {
         match self {
             Value::Still(v) => v.clone(),
@@ -528,9 +541,9 @@ fn timing(span: &Span) -> String {
     }
 }
 
-/// The key times of `times` as fractions of the span, the first 0 and the
-/// last 1.
-fn key_times(times: &[f64], span: &Span) -> String {
+/// The key times of `times` as fractions of the span, the first 0 and, when
+/// `whole`, the last 1.
+fn key_times(times: &[f64], span: &Span, whole: bool) -> String {
     let len = (span.end - span.start).max(1e-12);
     let n = times.len();
     times
@@ -539,7 +552,7 @@ fn key_times(times: &[f64], span: &Span) -> String {
         .map(|(i, t)| {
             if i == 0 {
                 String::from("0")
-            } else if i + 1 == n {
+            } else if whole && i + 1 == n {
                 String::from("1")
             } else {
                 num(((t - span.start) / len).clamp(0.0, 1.0), 6)
@@ -575,7 +588,7 @@ pub fn write(
         out,
         " values=\"{}\" keyTimes=\"{}\"",
         values.join(";"),
-        key_times(&smil.times, span)
+        key_times(&smil.times, span, true)
     );
     if !straight {
         let splines: Vec<String> = smil
@@ -599,18 +612,6 @@ pub fn write_steps(out: &mut String, attr: &str, times: &[f64], values: &[String
     if values.len() < 2 {
         return;
     }
-    let len = (span.end - span.start).max(1e-12);
-    let key_times: Vec<String> = times
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            if i == 0 {
-                String::from("0")
-            } else {
-                num(((t - span.start) / len).clamp(0.0, 1.0), 6)
-            }
-        })
-        .collect();
     let shown: Vec<&str> = values
         .iter()
         .map(|v| if v.is_empty() { "M0,0" } else { v.as_str() })
@@ -619,7 +620,7 @@ pub fn write_steps(out: &mut String, attr: &str, times: &[f64], values: &[String
         out,
         "<animate attributeName=\"{attr}\" values=\"{}\" keyTimes=\"{}\" calcMode=\"discrete\"{}/>",
         shown.join(";"),
-        key_times.join(";"),
+        key_times(times, span, false),
         timing(span)
     );
 }

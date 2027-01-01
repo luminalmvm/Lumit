@@ -167,11 +167,13 @@ impl CompositionReference {
         prefix: Option<crate::api::state::prefix::BridgePrefixPoint>,
         view: u32,
         active: bool,
+        play_scale: Option<f32>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderComp(RenderCompRequest {
             comp: self.clone(),
             frame,
             scale,
+            play_scale: play_scale.unwrap_or(scale),
             mode,
             prefix,
             view,
@@ -492,15 +494,13 @@ impl CompositionReference {
         // returned buffer is sized by, so `max_edge` is honoured exactly rather
         // than through the preview ladder the composite itself snaps to.
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
-        Ok(
-            crate::render::thumbnail(&document, self.id, frame, scale).map(
-                |(rgba, width, height)| BridgeRenderedFrame {
-                    frame,
-                    width,
-                    height,
-                    rgba,
-                },
-            ),
-        )
+        let asked = crate::render::asked::Asked::by(self.project_id());
+        let made = asked.during(|| crate::render::thumbnail(&document, self.id, frame, scale));
+        Ok(made.map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
+        }))
     }
 }

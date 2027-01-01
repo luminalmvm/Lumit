@@ -5,7 +5,7 @@ use std::rc::Rc;
 use glam::{DMat4, DQuat, DVec3, Mat4};
 
 use crate::curves::between;
-use crate::faces::{node, turns, Tree};
+use crate::faces::{node, turns, Tree, MOST_MOVING};
 use crate::files::Reader;
 use crate::{Camera, Channel, Clip, Interpolation, ModelScene, Path, Projection, SceneError};
 
@@ -39,6 +39,15 @@ const UNSEEN: [&str; 8] = [
 ];
 const SHAPES: [&str; 7] = [
     "Mesh", "Cube", "Sphere", "Cylinder", "Cone", "Capsule", "Plane",
+];
+
+const INSTANCED: [&str; 6] = [
+    "protoIndices",
+    "positions",
+    "orientations",
+    "scales",
+    "ids",
+    "invisibleIds",
 ];
 
 type Key = Vec<(usize, usize, Clock)>;
@@ -399,43 +408,135 @@ impl Build<'_, '_> {
         stack: &mut Vec<Visit>,
     ) -> Result<(), SceneError> {
         let models = prim.targets(self.r, "prototypes")?;
-        let which = self.value(prim, "protoIndices", self.rest())?;
-        let which = which.map(|v| v.whole()).unwrap_or_default();
-        let [places, turned, sizes] = ["positions", "orientations", "scales"];
-        let places = self.numbers(prim, places, self.rest())?;
-        let turned = self.numbers(prim, turned, self.rest())?;
-        let sizes = self.numbers(prim, sizes, self.rest())?;
-        let unseen = self.numbers(prim, "invisibleIds", self.rest())?;
-        let unseen: HashSet<i64> = unseen.into_iter().map(|id| id as i64).collect();
-        let ids = self.numbers(prim, "ids", self.rest())?;
-        let part = |list: &[f64], k: usize, kind: &str, wide: usize| {
-            let values = list.get(k * wide..(k + 1) * wide)?;
-            stepped(kind, values)
+        let mut times = self.times(prim, INSTANCED, false)?;
+        let moving = match times.is_empty() {
+            true => None,
+            false => self.spots(prim, &models, &times)?,
         };
-        for (k, &model) in which.iter().enumerate() {
-            let Some(model) = usize::try_from(model).ok().and_then(|m| models.get(m)) else {
-                continue;
-            };
-            let Some(mut m) = part(&places, k, "translate", 3) else {
-                break;
-            };
-            if unseen.contains(&ids.get(k).map_or(k as i64, |&id| id as i64)) {
-                continue;
+        let found = match moving {
+            Some(found) => found,
+            None => {
+                times.clear();
+                let still = self.spots(prim, &models, &[self.rest()])?;
+                still.unwrap_or_default()
             }
-            m *= part(&turned, k, "orient", 4).unwrap_or(DMat4::IDENTITY);
-            m *= part(&sizes, k, "scale", 3).unwrap_or(DMat4::IDENTITY);
+        };
+        let seconds = self.seconds(&times);
+        for Spots { model, k, seen } in found {
+            let (from, place) = seen[0];
+            let place = if from > 0 { gone(place) } else { place };
             self.r.take(200 + model.len())?;
-            let name = format!("{} {}", prim.name(), k + 1);
-            let made = node(name, m.as_mat4());
+            let made = node(format!("{} {}", prim.name(), k + 1), place);
+            let made = self.tree.add(self.r, Some(at), made)?;
+            let (times, places) = shown(&seconds, &seen);
+            turns(&mut self.clip, made, Interpolation::Linear, &times, &places);
             stack.push(Visit {
-                path: model.clone(),
-                parent: Some(self.tree.add(self.r, Some(at), made)?),
+                path: model,
+                parent: Some(made),
                 alone: true,
                 given: given.clone(),
             });
         }
         Ok(())
     }
+
+    fn spots(
+        &mut self,
+        prim: &Prim,
+        models: &[String],
+        times: &[f64],
+    ) -> Result<Option<Vec<Spots>>, SceneError> {
+        let part = |list: &[f64], k: usize, kind: &str, wide: usize| {
+            let values = list.get(k * wide..(k + 1) * wide)?;
+            stepped(kind, values)
+        };
+        let before = self.moving;
+        let mut found: Vec<Spots> = Vec::new();
+        let mut known = HashMap::new();
+        for (t, &time) in times.iter().enumerate() {
+            let which = self.value(prim, "protoIndices", time)?;
+            let which = which.map(|v| v.whole()).unwrap_or_default();
+            let places = self.numbers(prim, "positions", time)?;
+            let turned = self.numbers(prim, "orientations", time)?;
+            let sizes = self.numbers(prim, "scales", time)?;
+            let unseen = self.numbers(prim, "invisibleIds", time)?;
+            let unseen: HashSet<i64> = unseen.into_iter().map(|id| id as i64).collect();
+            let ids = self.numbers(prim, "ids", time)?;
+            if times.len() > 1 {
+                self.moving = self.moving.saturating_add(which.len().saturating_mul(120));
+                if self.moving > MOST_MOVING {
+                    self.moving = before;
+                    return Ok(None);
+                }
+            }
+            self.r.brief(which.len().saturating_mul(120))?;
+            let mut same = HashMap::new();
+            for (k, &model) in which.iter().enumerate() {
+                let Some(path) = usize::try_from(model).ok().and_then(|m| models.get(m)) else {
+                    continue;
+                };
+                let Some(mut m) = part(&places, k, "translate", 3) else {
+                    break;
+                };
+                let id = ids.get(k).map_or(k as i64, |&id| id as i64);
+                if unseen.contains(&id) {
+                    continue;
+                }
+                m *= part(&turned, k, "orient", 4).unwrap_or(DMat4::IDENTITY);
+                m *= part(&sizes, k, "scale", 3).unwrap_or(DMat4::IDENTITY);
+                let nth = same.entry((id, model)).or_insert(0);
+                *nth += 1;
+                let n = *known.entry((id, model, *nth)).or_insert(found.len());
+                if n == found.len() {
+                    self.r.take(200 + path.len())?;
+                    found.push(Spots {
+                        model: path.clone(),
+                        k,
+                        seen: Vec::new(),
+                    });
+                }
+                self.r.take(120)?;
+                found[n].seen.push((t, m.as_mat4()));
+            }
+        }
+        Ok(Some(found))
+    }
+}
+
+struct Spots {
+    model: String,
+    k: usize,
+    seen: Vec<(usize, Mat4)>,
+}
+
+fn gone(place: Mat4) -> Mat4 {
+    place * Mat4::from_scale(glam::Vec3::ZERO)
+}
+
+fn shown(seconds: &[f32], seen: &[(usize, Mat4)]) -> (Vec<f32>, Vec<Mat4>) {
+    let (mut times, mut places) = (Vec::new(), Vec::new());
+    let mut seen = seen.iter().peekable();
+    let mut last: Option<Mat4> = None;
+    let mut there = false;
+    for (t, &second) in seconds.iter().enumerate() {
+        let now = seen.next_if(|s| s.0 == t).map(|s| s.1);
+        let place = now.or(last).or_else(|| seen.peek().map(|s| s.1));
+        let Some(place) = place else {
+            break;
+        };
+        let was = last.unwrap_or(place);
+        if t > 0 && now.is_some() != there {
+            times.push(second.next_down());
+            places.push(if there { was } else { gone(place) });
+        }
+        if now.is_some() || there || t == 0 {
+            times.push(second);
+            places.push(now.unwrap_or_else(|| gone(was)));
+        }
+        there = now.is_some();
+        last = now.or(last);
+    }
+    (times, places)
 }
 
 fn stepped(kind: &str, v: &[f64]) -> Option<DMat4> {

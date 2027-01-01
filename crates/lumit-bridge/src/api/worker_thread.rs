@@ -248,6 +248,7 @@ pub struct WorkerState {
     /// — and a landing is the moment the picture on screen stops being the
     /// right one, because the frame showing was drawn with the lens before it.
     bakes_seen: u64,
+    frames_seen: u64,
     black: Option<(u32, web_time::Instant)>,
     /// The one soloed-layer render the dropper is reading, against the
     /// `(comp, frame, layer, generation)` it was made for — see
@@ -262,6 +263,7 @@ pub struct WorkerState {
     /// frame being looked at is worth the numbers.
     pending_measure: Option<(Uuid, u64, lumit_render::plan::Quality)>,
     sharpen: Option<sharpen::Sharpen>,
+    sharpen_beside: Vec<sharpen::Sharpen>,
     /// The last picture each view showed of each comp, newest last, so going
     /// back to a comp shows it at once while its frame is made ([`stand_in`]).
     // ponytail: capped at 8 and held outside the cache's budget, about 270 MB
@@ -761,6 +763,7 @@ pub struct RenderCompRequest {
     /// resolution". Below 1.0 the frame is being displayed smaller than the comp,
     /// so it is decoded smaller too — see [`crate::render::quality_for`].
     pub scale: f32,
+    pub play_scale: f32,
 }
 
 /// A render of one frame with part of `layer` substituted — the live-drag path.

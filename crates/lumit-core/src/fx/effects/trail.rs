@@ -400,16 +400,11 @@ impl Trail {
 
     #[must_use]
     pub fn draw_style(self) -> points::DrawStyle {
-        points::DrawStyle {
-            // A capsule is a disc when its tail is its head, so the mode is the
-            // disc's either way and the geometry is in the tails.
-            mode: points::RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            // Not Particulate's Streak: that one asks the *evaluation* for a
-            // tail at an age offset. This one already has its own.
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        // A capsule is a disc when its tail is its head, so the mode is the
+        // disc's either way and the geometry is in the tails.
+        // Not Particulate's Streak: that one asks the *evaluation* for a
+        // tail at an age offset. This one already has its own.
+        points::DrawStyle::disc(self.feather, self.mix)
     }
 }
 

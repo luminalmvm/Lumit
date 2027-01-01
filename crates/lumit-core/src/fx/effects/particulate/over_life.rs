@@ -1,5 +1,5 @@
 use super::Particulate;
-use crate::fx::cpu::{curve_table, CURVE_TABLE};
+use crate::fx::cpu::{curve_at as at, curve_table};
 
 pub const STEPS: usize = 32;
 
@@ -7,13 +7,6 @@ pub struct OverLife {
     pub drives: [u32; 4],
     pub speeds: [f32; 4],
     pub rows: [[f32; 4]; 2 * STEPS],
-}
-
-fn at(table: &[f32; CURVE_TABLE], u: f32) -> f32 {
-    let x = u.clamp(0.0, 1.0) * (CURVE_TABLE - 1) as f32;
-    let i = (x as usize).min(CURVE_TABLE - 2);
-    let f = x - i as f32;
-    table[i] + (table[i + 1] - table[i]) * f
 }
 
 impl Particulate {
@@ -30,9 +23,9 @@ impl Particulate {
         let mut rows = [[0.0; 4]; 2 * STEPS];
         for k in 0..STEPS {
             let u = k as f32 / (STEPS - 1) as f32;
-            rows[k] = [at(&size, u), at(&opacity, u), 0.0, 0.0];
+            rows[k] = [at(u, &size), at(u, &opacity), 0.0, 0.0];
             rows[STEPS + k] = match ramp.as_slice() {
-                [r, g, b, a] => [at(r, u), at(g, u), at(b, u), p.colour[3] * at(a, u)],
+                [r, g, b, a] => [at(u, r), at(u, g), at(u, b), p.colour[3] * at(u, a)],
                 _ => std::array::from_fn(|c| {
                     let (from, to) = (p.colour[c], p.end_colour[c]);
                     if c == 3 {

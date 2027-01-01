@@ -8,7 +8,6 @@
 //! correct — the same working format the colour golden test locks.
 
 use crate::own_shader::OwnShaders as _;
-use crate::pipeline_cache::DevicePipelines as _;
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
@@ -42,7 +41,7 @@ struct LayerUniform {
     /// comp target size (xy) + padding
     target: [f32; 4],
     /// x: the clip z a layer cut by depth draws at, y: how many corners of
-    /// `piece` a piece of a layer draws, 0 for every other draw
+    /// `piece` a piece of a layer draws, 0 for every other draw, w: `same_read::kind`
     cut: [f32; 4],
     /// A piece's corners in the layer's own 0..1 space, two to a row.
     piece: [[f32; 4]; PIECE_CORNERS / 2],
@@ -534,7 +533,12 @@ pub struct Accumulator {
 /// How many textures one adding pass takes.
 pub(crate) const AT_ONCE: usize = 4;
 
-type PipelineKey = (u32, wgpu::TextureFormat, Option<wgpu::CompareFunction>);
+type PipelineKey = (
+    u32,
+    wgpu::TextureFormat,
+    Option<wgpu::CompareFunction>,
+    bool,
+);
 
 pub struct Compositor {
     /// Built per multisample count on demand and kept — see [`PipelineSet`].
@@ -544,6 +548,7 @@ pub struct Compositor {
         std::sync::Mutex<std::collections::HashMap<PipelineKey, std::sync::Arc<PipelineSet>>>,
     /// Kept so a set for a count not yet seen can be built later.
     shader: wgpu::ShaderModule,
+    same_read_shader: std::sync::OnceLock<wgpu::ShaderModule>,
     pipeline_layout: wgpu::PipelineLayout,
     /// fp32 accumulation (docs/06 §4). The motion-blur combine sums its weighted
     /// premultiplied sub-frames in an `Rgba32Float` target so a still scene
@@ -576,8 +581,12 @@ pub struct Compositor {
 }
 
 impl Compositor {
+    fn layer_shader(ctx: &GpuContext) -> wgpu::ShaderModule {
+        ctx.device.own_shader(wgpu::include_wgsl!("composite.wgsl"))
+    }
+
     pub fn new(ctx: &GpuContext) -> Self {
-        let shader = ctx.device.own_shader(wgpu::include_wgsl!("composite.wgsl"));
+        let shader = Self::layer_shader(ctx);
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -705,33 +714,15 @@ impl Compositor {
                     bind_group_layouts: &[&adding_layout],
                     push_constant_ranges: &[],
                 });
-        let adding_pipeline = ctx
-            .device
-            .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("composite-accum-f32"),
-                layout: Some(&adding_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_layer"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_accumulate_f32"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba32Float,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: None,
-            });
+        let adding_pipeline = crate::colour::single_target_pipeline(
+            &ctx.device,
+            &adding_pipeline_layout,
+            &shader,
+            wgpu::TextureFormat::Rgba32Float.into(),
+            "composite-accum-f32",
+            "vs_layer",
+            "fs_accumulate_f32",
+        );
         let adding = (adding_layout, adding_pipeline);
         let accum_pipeline_layout =
             ctx.device
@@ -812,7 +803,7 @@ impl Compositor {
         // it always did. Higher counts arrive on first use.
         let mut pipelines = std::collections::HashMap::new();
         pipelines.insert(
-            (1, ctx.working(), None),
+            (1, ctx.working(), None, false),
             std::sync::Arc::new(Self::build_set(
                 &ctx.device,
                 &shader,
@@ -826,6 +817,7 @@ impl Compositor {
         Self {
             pipelines: std::sync::Mutex::new(pipelines),
             shader,
+            same_read_shader: Default::default(),
             pipeline_layout,
             adding,
             accum_layout,

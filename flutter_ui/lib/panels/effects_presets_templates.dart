@@ -11,15 +11,15 @@ extension _TemplateShelf on _EffectsPresetsPanelFrbState {
   /// which every handler hears, and `Delete` through the shell's claim.
   void _bindTileKeys(LumitUiState ui) {
     _keysUi = ui;
-    HardwareKeyboard.instance.addHandler(_onTileKey);
+    HardwareKeyboard.instance.addHandler(_tileKeys);
     _priorDelete = ui.deleteClaim;
-    ui.deleteClaim = _deleteClaim;
+    ui.deleteClaim = _tileDelete;
   }
 
   void _disposeTemplates() {
-    HardwareKeyboard.instance.removeHandler(_onTileKey);
+    HardwareKeyboard.instance.removeHandler(_tileKeys);
     final ui = _keysUi;
-    if (ui != null && ui.deleteClaim == _deleteClaim) {
+    if (ui != null && ui.deleteClaim == _tileDelete) {
       ui.deleteClaim = _priorDelete;
     }
   }

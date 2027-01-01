@@ -414,11 +414,11 @@ impl LayerReference {
     #[frb(sync)]
     pub fn save_transform_preset(&self, name: String) -> Result<String, BridgeError> {
         let picture = self.preset_picture()?;
-        let parts = lumit_core::preset_parts::PresetParts {
-            transform_space: Some([picture.source, picture.canvas]),
-            transform: lumit_core::preset_parts::transform_rows(&picture.transform, false),
-            animators: Vec::new(),
-        };
+        let parts = lumit_core::preset_parts::PresetParts::from_transform(
+            &picture.transform,
+            picture.source,
+            picture.canvas,
+        );
         let preset =
             lumit_core::preset::to_json(&name, &[]).map_err(|_| BridgeError::InvalidPreset)?;
         parts

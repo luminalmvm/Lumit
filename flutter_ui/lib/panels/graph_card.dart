@@ -317,6 +317,7 @@ class GraphNodeCard extends StatelessWidget {
     // Sized by the canvas's Positioned, and hit-tested past its own edge so a
     // socket on the border takes a hover for its tooltip.
     return GraphBoxStack(
+      card: true,
       key: ValueKey<String>('graph-node-$_key'),
       children: [
         Positioned.fill(

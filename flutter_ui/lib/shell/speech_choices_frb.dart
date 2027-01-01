@@ -27,6 +27,11 @@ class SpeechChoices {
     aligner = _route.aligners.first;
   }
 
+  void restore(String held, String? timing) {
+    if (_route.models.contains(held)) model = held;
+    if (_aligners.contains(timing)) aligner = timing!;
+  }
+
   bool supports(String code) => _routes.containsKey(code);
 
   List<String> get _aligners => [

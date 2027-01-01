@@ -194,6 +194,9 @@ class _VectorWindowState extends State<_VectorWindow>
   /// `setState` for the part files, whose extensions cannot call it.
   void _redraw(VoidCallback change) => setState(change);
 
+  late final VoidCallback _playheadMoved = _onPlayhead;
+  late final VoidCallback _shellPlaying = _onShellPlaying;
+
   /// The window's own keyboard. A control's node, so the shell's shortcuts
   /// stand down while it is held, as they do for any focused control; a
   /// click beside the window gives it up, and a click in it takes it back.
@@ -217,16 +220,16 @@ class _VectorWindowState extends State<_VectorWindow>
     });
     _project = widget.app.project;
     _changes = widget.app.onChange.listen(_changed);
-    widget.ui.playheadFrame.addListener(_onPlayhead);
-    widget.ui.playing.addListener(_onShellPlaying);
+    widget.ui.playheadFrame.addListener(_playheadMoved);
+    widget.ui.playing.addListener(_shellPlaying);
     _bind(widget.comp);
   }
 
   @override
   void dispose() {
     if (identical(_open, this)) _open = null;
-    widget.ui.playheadFrame.removeListener(_onPlayhead);
-    widget.ui.playing.removeListener(_onShellPlaying);
+    widget.ui.playheadFrame.removeListener(_playheadMoved);
+    widget.ui.playing.removeListener(_shellPlaying);
     _changes?.cancel();
     _debounce?.cancel();
     _clock.dispose();

@@ -43,10 +43,10 @@ pub fn lumit_web_register(
     true
 }
 
-/// Audio stream `stream` of a file, interleaved stereo at `rate`.
+/// `frames` of stereo at `rate`, kept by the page.
 #[wasm_bindgen]
-pub fn lumit_web_sound(path: String, stream: u32, rate: u32, samples: Vec<f32>) {
-    lumit_media::web::register_sound(std::path::Path::new(&path), stream, rate, samples);
+pub fn lumit_web_sound(path: String, stream: u32, rate: u32, frames: f64) {
+    lumit_media::web::register_sound(std::path::Path::new(&path), stream, rate, frames as u64);
 }
 
 /// A frame the page decoded, as RGBA. The worker takes its next turn now, so

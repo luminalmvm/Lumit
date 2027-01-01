@@ -2,6 +2,39 @@ use super::*;
 use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 
+fn storage(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn kernel(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    entry: &'static str,
+    label: &'static str,
+) -> crate::compiling::Compiling<wgpu::ComputePipeline> {
+    let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
+    crate::compiling::Compiling::start(move || {
+        device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    })
+}
+
 pub(in crate::fx) struct ParticulatePipelines {
     pub layout: wgpu::BindGroupLayout,
     pub draw_layout: wgpu::BindGroupLayout,
@@ -37,16 +70,6 @@ impl ParticulatePipelines {
         working: wgpu::TextureFormat,
         module: &wgpu::ShaderModule,
     ) -> Self {
-        let storage = |binding: u32, read_only: bool| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-particulate-layout"),
             entries: &[
@@ -142,50 +165,24 @@ impl ParticulatePipelines {
             push_constant_ranges: &[],
         });
 
-        let compute = |entry: &'static str, label: &'static str| {
-            let (device, layout, module) = (device.clone(), compute_pl.clone(), module.clone());
-            crate::compiling::Compiling::start(move || {
-                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&layout),
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    cache: None,
-                })
-            })
-        };
+        let compute = |entry, label| kernel(device, &compute_pl, module, entry, label);
         let alive = compute("pt_alive", "fx-particulate-alive");
         let scan = compute("pt_scan", "fx-particulate-scan");
         let blocks = compute("pt_blocks", "fx-particulate-blocks");
         let scatter = compute("pt_scatter", "fx-particulate-scatter");
-        let draw = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("fx-particulate-draw"),
-            layout: Some(&draw_pl),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some("pt_vs"),
-                buffers: &[],
-                compilation_options: Default::default(),
+        let draw = crate::colour::single_target_pipeline(
+            device,
+            &draw_pl,
+            module,
+            wgpu::ColorTargetState {
+                format: working,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
             },
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some("pt_fs"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: working,
-
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+            "fx-particulate-draw",
+            "pt_vs",
+            "pt_fs",
+        );
         let blend =
             ParticulateBlendPipelines::new(device, working, module, &empty_layout, &draw_layout);
         Self {
@@ -233,21 +230,11 @@ impl ParticulateBlendPipelines {
         empty_layout: &wgpu::BindGroupLayout,
         draw_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let buffer = |binding: u32, read_only: bool| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
         let tiles_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-particulate-tiles-layout"),
             entries: &[
-                buffer(0, true),
-                buffer(1, false),
+                storage(0, true),
+                storage(1, false),
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::COMPUTE,
@@ -258,9 +245,9 @@ impl ParticulateBlendPipelines {
                     },
                     count: None,
                 },
-                buffer(3, false),
-                buffer(4, false),
-                buffer(5, false),
+                storage(3, false),
+                storage(4, false),
+                storage(5, false),
                 wgpu::BindGroupLayoutEntry {
                     binding: 7,
                     visibility: wgpu::ShaderStages::COMPUTE,
@@ -296,32 +283,19 @@ impl ParticulateBlendPipelines {
                       vs: &'static str,
                       fs: &'static str,
                       blend: wgpu::BlendState| {
-            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some(vs),
-                    buffers: &[],
-                    compilation_options: Default::default(),
+            crate::colour::single_target_pipeline(
+                device,
+                layout,
+                module,
+                wgpu::ColorTargetState {
+                    format: working,
+                    blend: Some(blend),
+                    write_mask: wgpu::ColorWrites::ALL,
                 },
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some(fs),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: working,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            })
+                label,
+                vs,
+                fs,
+            )
         };
         let draw_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fx-particulate-add-pl"),
@@ -378,19 +352,7 @@ impl TilePipelines {
         let device = device.clone();
         let module = module.clone();
         std::sync::LazyLock::new(Box::new(move || {
-            let compute = |entry: &'static str| {
-                let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-                crate::compiling::Compiling::start(move || {
-                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                        label: Some(entry),
-                        layout: Some(&layout),
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        cache: None,
-                    })
-                })
-            };
+            let compute = |entry| kernel(&device, &layout, &module, entry, entry);
             let started = [
                 "pt_prep",
                 "pt_scan_block",

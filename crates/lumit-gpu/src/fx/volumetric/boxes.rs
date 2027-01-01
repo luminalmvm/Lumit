@@ -4,6 +4,7 @@ use wgpu::util::DeviceExt;
 use super::{v4, view_entry, HazeTextures, VolumeOp, MAX_VOLUMES};
 use crate::fx::common::f16_bits;
 use crate::fx::lighting::casters::variant;
+use crate::fx::phys_draw::entry;
 use crate::fx::smoke::rooms_each_way;
 use crate::GpuContext;
 
@@ -148,16 +149,7 @@ pub(super) struct BoxPipelines {
     pub(super) march: wgpu::ComputePipeline,
 }
 
-fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    }
-}
-
-fn texture(
+pub(super) fn texture(
     binding: u32,
     filterable: bool,
     view_dimension: wgpu::TextureViewDimension,
@@ -172,7 +164,7 @@ fn texture(
     )
 }
 
-fn buffer(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn buffer(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::BindGroupLayoutEntry {
     entry(
         binding,
         wgpu::BindingType::Buffer {

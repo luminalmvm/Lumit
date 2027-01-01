@@ -20,11 +20,13 @@ class _WaveBand {
 
 class _WaveDrawing {
   final Object geometry;
+  Object appearance;
   final Float64List edges;
   final bands = <_WaveBand>[];
   final Float32List? columns;
 
-  _WaveDrawing(this.geometry, this.edges, SourceWaveQuery? query, bool detailed)
+  _WaveDrawing(this.geometry, this.appearance, this.edges,
+      SourceWaveQuery? query, bool detailed)
       : columns = query == null ? null : _read(query, edges) {
     final width = edges.length - 1;
     final stride = columns == null || detailed ? 128 : width;
@@ -69,7 +71,7 @@ class _WaveDrawing {
     }
   }
 
-  void dispose() {
+  void clearPictures() {
     for (final part in bands) {
       part.clear();
     }
@@ -77,28 +79,42 @@ class _WaveDrawing {
 }
 
 class _WavePath {
-  _WavePath(this.ink);
+  _WavePath(this.ink, this.capacity, this.rows);
 
   final Color ink;
+  final int capacity, rows;
   final _outer = Path(), _inner = Path();
-  final _high = [<Offset>[], <Offset>[]], _low = [<Offset>[], <Offset>[]];
-  final _core = [<Offset>[], <Offset>[]], _base = [<Offset>[], <Offset>[]];
+  late final _points = Float32List(rows * capacity * 5);
+  final _count = [0, 0];
 
   void add(int c, double x, double high, double low, double core, double base) {
-    _high[c].add(Offset(x, high));
-    _low[c].add(Offset(x, low));
-    _core[c].add(Offset(x, core));
-    _base[c].add(Offset(x, base));
+    final i = (capacity * c + _count[c]) * 5;
+    _points[i] = x;
+    _points[i + 1] = high;
+    _points[i + 2] = low;
+    _points[i + 3] = core;
+    _points[i + 4] = base;
+    _count[c]++;
   }
 
   void close(int c) {
-    if (_high[c].isEmpty) return;
-    _outer.addPolygon([..._high[c], ..._low[c].reversed], true);
-    _inner.addPolygon([..._core[c], ..._base[c].reversed], true);
-    _high[c].clear();
-    _low[c].clear();
-    _core[c].clear();
-    _base[c].clear();
+    if (_count[c] == 0) return;
+    final start = c * capacity * 5;
+    final end = start + _count[c] * 5;
+    final points = _points;
+    void contour(Path path, int top) {
+      path.moveTo(points[start], points[start + top]);
+      for (var i = start + 5; i < end; i += 5) {
+        path.lineTo(points[i], points[i + top]);
+      }
+      for (var i = end - 5; i >= start; i -= 5) {
+        path.lineTo(points[i], points[i + top + 1]);
+      }
+      path.close();
+    }
+    contour(_outer, 1);
+    contour(_inner, 3);
+    _count[c] = 0;
   }
 
   void paint(Canvas canvas) {

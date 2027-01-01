@@ -624,7 +624,8 @@ impl FxEngine {
         let gradient = pipeline(&gradient_mod, "fx-gradient", "gradient");
         let alpha_box = pipeline(&alpha_box_mod, "fx-alpha-box", "alpha_box");
         let noise = pipeline(&noise_mod, "fx-noise", "noise");
-        let fractal_noise = pipeline(&fractal_noise_mod, "fx-fractal-noise", "fractal_noise");
+        let fractal =
+            |name, entry| pipeline_zeroed(&pipeline_layout, &fractal_noise_mod, name, entry, false);
         let beam = pipeline(&beam_mod, "fx-beam", "beam");
         let lightning = pipeline(&lightning_mod, "fx-lightning", "lightning");
         let radio_waves = pipeline(&radio_waves_mod, "fx-radio-waves", "radio_waves");
@@ -805,14 +806,10 @@ impl FxEngine {
             gradient,
             alpha_box,
             noise,
-            fractal_noise,
-            fractal_tiles: pipeline_zeroed(
-                &pipeline_layout,
-                &fractal_noise_mod,
-                "fx-fractal-tiles",
-                "fractal_tiles",
-                false,
-            ),
+            fractal_noise: fractal("fx-fractal-noise", "fractal_noise"),
+            fractal_shaped: fractal("fx-fractal-shaped", "fractal_shaped"),
+            fractal_alone: fractal("fx-fractal-alone", "fractal_alone"),
+            fractal_tiles: fractal("fx-fractal-tiles", "fractal_tiles"),
             beam,
             lightning,
             radio_waves,

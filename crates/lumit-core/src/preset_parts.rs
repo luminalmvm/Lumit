@@ -15,7 +15,7 @@ use crate::time::Rational;
 /// The rows a preset's transform block can hold: Anchor point, Position, Scale,
 /// Rotation and Opacity, each with its 3D axes. Keys on a camera's or a light's
 /// own rows stay with that layer.
-pub(crate) const ROWS: [TransformProp; 16] = [
+pub const ROWS: [TransformProp; 16] = [
     TransformProp::AnchorX,
     TransformProp::AnchorY,
     TransformProp::AnchorZ,
@@ -131,6 +131,34 @@ pub fn animator_values(a: &TextAnimator) -> Vec<&Property> {
 }
 
 impl PresetParts {
+    pub fn from_transform(group: &TransformGroup, source: (f64, f64), canvas: (f64, f64)) -> Self {
+        Self {
+            transform_space: Some([source, canvas]),
+            transform: transform_rows(group, false),
+            animators: Vec::new(),
+        }
+    }
+
+    pub fn fit_transform(&mut self, source: (f64, f64), canvas: (f64, f64)) {
+        let Some([old_source, old_canvas]) = self.transform_space else {
+            return;
+        };
+        for row in &mut self.transform {
+            use TransformProp::*;
+            let (from, to) = match row.prop {
+                AnchorX => (old_source.0, source.0),
+                AnchorY => (old_source.1, source.1),
+                PositionX => (old_canvas.0, canvas.0),
+                PositionY => (old_canvas.1, canvas.1),
+                _ => continue,
+            };
+            if from > 0. && to > 0. && from != to {
+                row.animation.scale_values(to / from);
+            }
+        }
+        self.transform_space = Some([source, canvas]);
+    }
+
     /// The parts in a preset's text. Text that holds neither reads as empty.
     #[must_use]
     pub fn from_json(text: &str) -> Self {

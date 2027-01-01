@@ -1,6 +1,8 @@
 
 import 'package:flutter/widgets.dart';
 
+import 'base.dart' show ThemeScope;
+
 /// A dropdown's face wears one pointing down, a submenu row one pointing the
 /// way its flyout goes. The border or the row already says this is a
 /// control, so the mark only has to say which kind.
@@ -13,7 +15,8 @@ class Caret extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
         size: const Size(7, 7),
-        painter: _CaretPainter(colour, direction),
+        painter: _CaretPainter(
+            ThemeScope.maybeOf(context)?.glyph(colour) ?? colour, direction),
       );
 }
 

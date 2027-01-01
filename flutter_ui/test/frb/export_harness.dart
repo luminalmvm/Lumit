@@ -57,7 +57,9 @@ Future<void> showExportQueueFrb({
 
 BridgeExportSpec plainSpec({
   String codec = 'h264',
+  int start = 0,
   int end = -1,
+  double fps = 0,
   int audioRate = 48000,
   int audioDepth = 16,
   int audioChannels = 2,
@@ -73,8 +75,8 @@ BridgeExportSpec plainSpec({
       peakMbps: 0,
       bitrateAuto: true,
       constantBitrate: false,
-      fps: 0,
-      rangeStartFrame: end > 0 ? 0 : -1,
+      fps: fps,
+      rangeStartFrame: end > 0 ? start : -1,
       rangeEndFrame: end,
       includeAudio: true,
       audioBitRate: 320000,

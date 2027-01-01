@@ -26,6 +26,7 @@ pub(super) struct Kept {
     key: Vec<u8>,
     env: Option<Arc<EnvironmentMaps>>,
     texture: wgpu::Texture,
+    attempt: u64,
     _held: Option<lumit_budget::Reservation>,
 }
 
@@ -364,13 +365,16 @@ impl FxEngine {
             .zip(mapped)
             .map(|(b, m)| cache_key(b, *m, environment))
             .collect();
+        let attempt = self.cloud.attempt.load(Ordering::Relaxed);
         let mut found: Vec<Option<wgpu::Texture>> = match self.cloud.caches.lock() {
-            Ok(kept) => keys
+            Ok(mut kept) => keys
                 .iter()
                 .map(|key| {
-                    kept.iter()
-                        .find(|k| &k.key == key && same_env(k.env.as_ref(), maps))
-                        .map(|k| k.texture.clone())
+                    let k = kept
+                        .iter_mut()
+                        .find(|k| &k.key == key && same_env(k.env.as_ref(), maps))?;
+                    k.attempt = attempt;
+                    Some(k.texture.clone())
                 })
                 .collect(),
             Err(_) => vec![None; keys.len()],
@@ -381,6 +385,7 @@ impl FxEngine {
         };
         let count = bakes.len();
         let deferred = self.cloud.deferred.load(Ordering::Relaxed);
+        let in_turns = !deferred && self.cloud.in_turns.load(Ordering::Relaxed);
         let mut running = self.cloud.running.lock().ok().and_then(|mut r| r.take());
         for k in 0..count {
             if found[k].is_some() || unseen[k] {
@@ -417,7 +422,7 @@ impl FxEngine {
                 )),
             };
             let part = |f: f32| report((k as f32 + f) / count as f32);
-            let most = deferred.then_some(SECONDS_PER_FRAME);
+            let most = (deferred || in_turns).then_some(SECONDS_PER_FRAME);
             match advance(ctx, &fx.cache, work, most, *stop, &part) {
                 Ok(true) => {
                     if let Some(Running {
@@ -432,13 +437,17 @@ impl FxEngine {
                                 key,
                                 env,
                                 texture: work.texture,
+                                attempt,
                                 _held: work.kept_held,
                             });
                         }
                     }
                 }
-                Ok(false) => {}
-                Err(Stopped) => {
+                Ok(false) if !in_turns => {}
+                unfinished => {
+                    if unfinished.is_ok() {
+                        crate::stop::cut_short(true);
+                    }
                     if let Ok(mut slot) = self.cloud.running.lock() {
                         *slot = running;
                     }
@@ -452,7 +461,8 @@ impl FxEngine {
         if let Ok(mut kept) = self.cloud.caches.lock() {
             super::trim(&mut kept, |k| {
                 let used = keys.contains(&k.key) && same_env(k.env.as_ref(), maps);
-                (used, cache_bytes(PLANES))
+                let again = in_turns && k.attempt + 1 >= attempt;
+                (used || again, cache_bytes(PLANES))
             });
         }
         if found.iter().zip(unseen).any(|(f, u)| f.is_none() && !u) {

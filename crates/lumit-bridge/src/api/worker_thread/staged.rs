@@ -33,10 +33,13 @@ pub(super) fn render(
     let opened = store.staging();
     let Some((document, _seq)) = store.staged(true) else {
         let prefix = state.prefix.clone();
+        let plays = state.fill_at.as_ref().filter(|at| at.0.id == comp.id);
+        let play_scale = plays.map_or(scale, |at| at.2);
         let request = RenderCompRequest {
             comp,
             frame: shown,
             scale,
+            play_scale,
             mode: BridgePlaybackMode::EveryFrame,
             prefix,
             view,

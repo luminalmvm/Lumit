@@ -28,6 +28,9 @@ at whatever is in front of it, and shadows what is under it where a light reache
 in the comp it is lit from above and behind, with a softer light from the other side. The
 camera's depth of field blurs the gas and turns its embers into soft discs.
 
+On a clip in a [Sequence layer](/use/sequence-layers/), the gas shows once that layer's 3D
+switch is on. It carries on where the clip is cut, and **Bake** works as on a layer.
+
 Each frame is worked out from the frame before, from the layer's in point. Moving the box or
 changing the **Smoke look** and **Fire look** rows draws again without working it out again. The
 box's floor is solid. Gas fades out at its other faces.
@@ -49,7 +52,9 @@ with faces the effect draws nothing.
 Its presets are **Fire**, **Campfire**, **Bonfire**, **Candle**, **Torch**, **Gas burner**,
 **Ring of fire**, **Wall of fire**, **Flamethrower**, **Smoke**, **Black smoke**, **Wisp**,
 **Steam**, **Ground fog**, **Smoke bomb**, **Explosion**, **Fireball** and **Dust burst**. The
-effect starts as **Fire**.
+effect starts as **Fire**. They are under **Presets ▸** on the effect's heading menu.
+
+<Shot file="smoke-and-fire-presets.webp" caption="Three presets side by side: Campfire, Torch and Black smoke." />
 
 :::note[Not built yet]
 Motion blur on the gas, though embers streak. A Retime reads the nearest whole frame. VDB
@@ -257,6 +262,7 @@ In the Effect Controls panel:
 
 ## Related
 
+- [Make a fire](/tutorials/fire/)
 - [Particulate](/effects/generate/particulate/)
 - [Generate](/effects/#generate)
 - [Effects](/use/effects/)

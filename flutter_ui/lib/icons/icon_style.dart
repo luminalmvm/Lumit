@@ -45,7 +45,7 @@ abstract final class IconStyle {
   static final Map<String, String> _overrides = {};
 
   /// Cached restyled glyphs, keyed by the source and the weight.
-  static final Map<String, String> _restyled = {};
+  static final Map<(String, double, double), String> _restyled = {};
 
   static double weightFor(LumitTheme t) => weight ?? t.tokens.strokeWeight;
 
@@ -78,7 +78,7 @@ abstract final class IconStyle {
     if (own != null) return own;
     final w = strokeFor(weightFor(t), size);
     final r = boxCorner(t);
-    return _restyled.putIfAbsent('$w|$r|$glyph', () => _restyle(glyph, w, r));
+    return _restyled.putIfAbsent((glyph, w, r), () => _restyle(glyph, w, r));
   }
 
   static double strokeFor(double weight, double size) {

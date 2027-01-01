@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' show max;
+import 'dart:typed_data';
 import 'dart:ui' as pixels;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -10,7 +11,6 @@ import '../src/rust/api/composition.dart';
 import '../src/rust/api/export.dart';
 import '../src/rust/api/export/preview.dart';
 import '../src/rust/api/export/strip.dart';
-import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
 import '../shell/export_dialog_frb.dart' show exportCapsOf, exportDefaultFolder;
 import '../shell/status_line_frb.dart' show statusLineExportStarted;
@@ -161,9 +161,9 @@ void revealExportPanel(LumitUiState ui, Panel panel) {
   }
 }
 
-Future<pixels.Image> decodeExportFrame(BridgeRenderedFrame frame) {
+Future<pixels.Image> decodeExportFrame(Uint8List rgba, int width, int height) {
   final image = Completer<pixels.Image>();
-  pixels.decodeImageFromPixels(frame.rgba, frame.width, frame.height,
+  pixels.decodeImageFromPixels(rgba, width, height,
       pixels.PixelFormat.rgba8888, image.complete);
   return image.future;
 }
@@ -333,11 +333,16 @@ class ExportSession extends ChangeNotifier {
     return true;
   }
 
+  int _since(BridgeExportQueueItem item) =>
+      item.facts.clock == null || item.comp != _ui.selectedComp?.internalid
+          ? 0
+          : _ui.model.trimmed - item.facts.clock!.trimmed;
+
   (int, int) rangeOf(BridgeExportQueueItem item) {
     if (page case final page? when page.row == item.id) return page.range;
     final start = item.activity?.first ?? item.rangeStartFrame;
     final end = item.activity?.end ?? item.rangeEndFrame;
-    if (start >= 0 && end > start) return (start, end);
+    if (start >= 0 && end > start) return rangeBy((start, end), -_since(item));
     final area = _ui.model.heldWorkArea;
     return (area.start, area.end);
   }
@@ -401,10 +406,11 @@ class ExportSession extends ChangeNotifier {
   void trim(BridgeExportQueueItem item, int start, int end) {
     final spec = exportQueueSpec(id: item.id);
     if (spec == null) return;
+    final (first, last) = rangeBy((start, end), _since(item));
     try {
       exportQueueUpdate(
           id: item.id,
-          spec: exportSpecOver(spec: spec, first: start, end: end),
+          spec: exportSpecOver(spec: spec, first: first, end: last),
           path: item.path);
       if (page case final page? when page.row == item.id) page.take(start, end);
     } catch (_) {
@@ -647,7 +653,7 @@ class ExportSession extends ChangeNotifier {
       if (state.image case final frame?) {
         final source = running;
         if (source == null) return;
-        final decoded = await decodeExportFrame(frame);
+        final decoded = await decodeExportFrame(frame.rgba, frame.width, frame.height);
         if (revision != _revision ||
             source.internalproject != _app.project?.internalid) {
           decoded.dispose();

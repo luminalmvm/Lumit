@@ -150,7 +150,7 @@ fn intersect(pos: [f32; 3], dir: [f32; 3], radius: f32, z_mm: f32) -> Option<Hit
     if dir[2].abs() < 1e-12 {
         return None;
     }
-    if radius.abs() < 1e-6 {
+    let flat = |missed: bool| {
         let t = (z_mm - pos[2]) / dir[2];
         if !(t > 1e-6) {
             return None;
@@ -165,13 +165,16 @@ fn intersect(pos: [f32; 3], dir: [f32; 3], radius: f32, z_mm: f32) -> Option<Hit
         } else {
             [0.0, 0.0, 1.0]
         };
-        return Some(Hit {
+        Some(Hit {
             pos: hit,
             norm: n,
             curve: 0.0,
             t,
-            missed: false,
-        });
+            missed,
+        })
+    };
+    if radius.abs() < 1e-6 {
+        return flat(false);
     }
     let centre = [0.0, 0.0, z_mm + radius];
     let oc = [pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]];
@@ -208,27 +211,7 @@ fn intersect(pos: [f32; 3], dir: [f32; 3], radius: f32, z_mm: f32) -> Option<Hit
         // it, and a ghost bounded by such misses wore its pupil grid as a
         // staircase. The virtual hit keeps the cell geometry defined; the
         // zero weight keeps the light honest.
-        let t = (z_mm - pos[2]) / dir[2];
-        if !(t > 1e-6) {
-            return None;
-        }
-        let hit = [
-            pos[0] + dir[0] * t,
-            pos[1] + dir[1] * t,
-            pos[2] + dir[2] * t,
-        ];
-        let n = if dir[2] > 0.0 {
-            [0.0, 0.0, -1.0]
-        } else {
-            [0.0, 0.0, 1.0]
-        };
-        return Some(Hit {
-            pos: hit,
-            norm: n,
-            curve: 0.0,
-            t,
-            missed: true,
-        });
+        return flat(true);
     }
     let hit = [
         pos[0] + dir[0] * t,
@@ -253,6 +236,20 @@ fn intersect(pos: [f32; 3], dir: [f32; 3], radius: f32, z_mm: f32) -> Option<Hit
         t,
         missed: false,
     })
+}
+
+#[inline]
+fn clear_radius(s: &FlareSurface, stop_scale: f32) -> f32 {
+    let semi = if s.is_stop > 0.5 {
+        s.semi_ap_mm * stop_scale
+    } else {
+        s.semi_ap_mm
+    };
+    if s.radius_mm.abs() < 1e-6 {
+        semi.max(1e-6)
+    } else {
+        semi.min(s.radius_mm.abs()).max(1e-6)
+    }
 }
 
 /// The light direction for a light at `light` (raster fraction, y down) on
@@ -399,11 +396,6 @@ pub fn trace_leans<const N: usize>(
     // past the surface in the walk's direction; `reflect` bounces instead of
     // refracting (the ghost pair's two mirror surfaces).
     let step = |ray: &mut Ray<N>, s: &FlareSurface, n2: f32, reflect: bool| -> Option<()> {
-        let semi = if s.is_stop > 0.5 {
-            s.semi_ap_mm * stop_scale
-        } else {
-            s.semi_ap_mm
-        };
         let Hit {
             pos: hit,
             norm,
@@ -424,11 +416,7 @@ pub fn trace_leans<const N: usize>(
         // sits on, and rays then MISSED the glass while their feather still
         // read "well inside" — a one-cell hard step at the ghost's bore
         // edge. Clamped, the feather reaches zero before the miss can.
-        let semi_r = if s.radius_mm.abs() < 1e-6 {
-            semi.max(1e-6)
-        } else {
-            semi.min(s.radius_mm.abs()).max(1e-6)
-        };
+        let semi_r = clear_radius(s, stop_scale);
         ray.rrel2 = ray
             .rrel2
             .max((ray.pos[0] * ray.pos[0] + ray.pos[1] * ray.pos[1]) / (semi_r * semi_r));
@@ -574,11 +562,7 @@ pub fn trace_transmit(
             // The feather denominator is `trace_splat`'s exactly: the
             // smaller of the clear aperture and the glass's own lateral
             // extent.
-            let semi_r = if s.radius_mm.abs() < 1e-6 {
-                s.semi_ap_mm.max(1e-6)
-            } else {
-                s.semi_ap_mm.min(s.radius_mm.abs()).max(1e-6)
-            };
+            let semi_r = clear_radius(s, 1.0);
             rrel2 = rrel2.max((pos[0] * pos[0] + pos[1] * pos[1]) / (semi_r * semi_r));
         }
         let n2 = cauchy_ior(s.cauchy_a, s.cauchy_b, lambda_nm);
@@ -722,11 +706,6 @@ pub fn trace_soft(
                 reverse: bool|
      -> Option<()> {
         let s = &surfs[s_idx];
-        let semi = if s.is_stop > 0.5 {
-            s.semi_ap_mm * stop_scale
-        } else {
-            s.semi_ap_mm
-        };
         let Hit {
             pos: hit,
             norm,
@@ -735,11 +714,7 @@ pub fn trace_soft(
             missed,
         } = intersect(ray.pos, ray.dir, s.radius_mm, s.z_mm)?;
         ray.pos = hit;
-        let semi_r = if s.radius_mm.abs() < 1e-6 {
-            semi.max(1e-6)
-        } else {
-            semi.min(s.radius_mm.abs()).max(1e-6)
-        };
+        let semi_r = clear_radius(s, stop_scale);
         if missed && direct {
             return None;
         }

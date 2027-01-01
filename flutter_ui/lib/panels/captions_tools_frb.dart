@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/captions.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 
@@ -12,14 +11,11 @@ import '../shell/create_captions_dialog_frb.dart'
     show CaptionPunctuationRemoval, captionPunctuation, importCaptionsFrb, speakerLabelsName;
 import '../shell/dialog_frame.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
-import '../shell/settings_account.dart' show askBefore;
-import '../shell/theme_name_dialog.dart';
 import '../state/file_dialogs.dart';
 import '../state/text_documents.dart';
 import '../widgets/controls.dart';
 import 'caption_styles.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
-import 'timeline_extras_frb.dart' show showMenuAt;
 
 Offset popupBelow(BuildContext context) {
   final box = context.findRenderObject() as RenderBox?;
@@ -43,170 +39,6 @@ void setCaptionLimits(LumitState app, LayerReference layer,
             paragraph: document.paragraph
                 .copyWith(boxHeight: leading * limits.lines)));
   }, name: 'Edit captions');
-}
-
-Future<void> showCaptionStylePopover(
-  BuildContext context, {
-  required LumitState app,
-  required LumitUiState ui,
-  required CompositionReference comp,
-  required LayerReference layer,
-  required VoidCallback onEdited,
-}) async {
-  await loadCaptionStyles(ui.workspace);
-  if (!context.mounted) return;
-  final height = comp.getSettings().height;
-  String? worn() {
-    try {
-      final document = layer.getText();
-      return document == null
-          ? null
-          : captionLookKeyOf(document, captionLookChoices(ui.workspace),
-              height: height);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  var wearing = worn();
-  return showLumitPopup<void>(
-    context: context,
-    position: popupBelow(context),
-    builder: (close) => StatefulBuilder(
-      builder: (context, setState) {
-        final t = ThemeScope.of(context).theme;
-        Future<void> pick(CaptionLookChoice choice) async {
-          if (choice.single && layer.captions()?.limits.words != 1) {
-            final agree = await askLumitChoice<bool>(
-              context: context,
-              title: choice.title,
-              question: l10n.speechGroupWord,
-              answers: [(l10n.apply, true)],
-            );
-            if (agree != true || !context.mounted) return;
-          }
-          try {
-            applyCaptionLook(app.project, comp, layer, choice);
-            onEdited();
-          } catch (_) {
-            app.postNotice(l10n.captionsEditFailed, error: true);
-          }
-          setState(() => wearing = worn());
-        }
-
-        Future<bool> mayTake(String name) async =>
-            savedCaptionStyles(ui.workspace).every((s) => s.name != name) ||
-            context.mounted &&
-                await askBefore(context, l10n.presetReplace(name),
-                    l10n.gradeLookReplaceYes);
-
-        Future<void> save() async {
-          var name = l10n.captionsStyleName(1);
-          final taken = {
-            for (final saved in savedCaptionStyles(ui.workspace)) saved.name
-          };
-          for (var n = 2; taken.contains(name); n++) {
-            name = l10n.captionsStyleName(n);
-          }
-          final chosen = await askThemeName(context,
-              title: l10n.captionsSaveStyleTitle,
-              suggested: name,
-              confirm: l10n.save);
-          if (chosen == null ||
-              chosen.trim().isEmpty ||
-              !await mayTake(chosen.trim())) {
-            return;
-          }
-          try {
-            await saveCaptionStyle(ui.workspace, chosen.trim(), layer);
-          } catch (_) {
-            app.postNotice(l10n.captionsEditFailed, error: true);
-            return;
-          }
-          if (!context.mounted) return;
-          setState(() => wearing = worn());
-        }
-
-        void menu(SavedCaptionStyle saved, Offset at) => showMenuAt<void>(
-              context: context,
-              position: at,
-              rows: (closeMenu) => [
-                MenuRow(
-                  key: const ValueKey('caption-style-rename'),
-                  onPressed: () async {
-                    closeMenu(null);
-                    final to = await askThemeName(context,
-                        title: l10n.rename,
-                        suggested: saved.name,
-                        confirm: l10n.rename);
-                    if (to == null ||
-                        to.trim().isEmpty ||
-                        to.trim() == saved.name ||
-                        !await mayTake(to.trim())) {
-                      return;
-                    }
-                    renameCaptionStyle(ui.workspace, saved.name, to.trim());
-                    setState(() => wearing = worn());
-                  },
-                  child: Text(l10n.renameEllipsis),
-                ),
-                MenuRow(
-                  key: const ValueKey('caption-style-delete'),
-                  onPressed: () {
-                    closeMenu(null);
-                    deleteCaptionStyle(ui.workspace, saved.name);
-                    setState(() => wearing = worn());
-                  },
-                  child: Text(l10n.delete),
-                ),
-              ],
-            );
-
-        return FloatSurface(
-          width: 352,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final choice in captionLookChoices(ui.workspace))
-                      CaptionLookTile(
-                        key: ValueKey<String>('caption-style-${choice.key}'),
-                        choice: choice,
-                        width: 76,
-                        selected: choice.key == wearing,
-                        onPressed: () => pick(choice),
-                        onMenu: choice.saved == null
-                            ? null
-                            : (at) => menu(choice.saved!, at),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Container(height: 1, color: t.hairline),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: HouseButton(
-                    key: const ValueKey('caption-style-save'),
-                    small: true,
-                    frameless: true,
-                    onPressed: () => unawaited(save()),
-                    child: Text(l10n.captionsSaveStyle, style: t.small),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
-  );
 }
 
 /// The limits a caption layer's captions are cut to, and the button that cuts

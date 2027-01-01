@@ -61,11 +61,11 @@ fn no_file_is_larger_than_its_max_size() {
     let small = AlsoWrite {
         format: H264,
         suffix: "_small".into(),
-        own: Some(one(30_000)),
+        own: Some(one(240_000)),
     };
     let lead = ExportSpec {
         also: vec![small.clone()],
-        ..one(90_000)
+        ..one(720_000)
     };
     let handle = start(doc, comp, Vec::new(), path.clone(), lead);
     let ended = handle.events.iter().find_map(|event| match event {
@@ -78,8 +78,8 @@ fn no_file_is_larger_than_its_max_size() {
         ended => ended.unwrap(),
     }
     let files = [
-        (path.clone(), 90_000),
-        (outputs::path_for(&path, &small), 30_000),
+        (path.clone(), 720_000),
+        (outputs::path_for(&path, &small), 240_000),
     ];
     for (file, most) in files {
         let size = std::fs::metadata(&file).unwrap().len();

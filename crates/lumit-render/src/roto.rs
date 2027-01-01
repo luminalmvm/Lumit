@@ -784,9 +784,7 @@ pub fn request(job: RotoJob) -> Requested {
         held.running = Some((instance, Arc::clone(&cancel)));
         held.progress.insert(instance, Progress::Queued);
     }
-    let spawned = std::thread::Builder::new()
-        .name("lumit-roto".into())
-        .spawn(move || run(job, &cancel));
+    let spawned = crate::drawing_thread::start("lumit-roto", move || run(job, &cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing would ever release it.
         finish(instance, None, true);
@@ -807,7 +805,9 @@ pub fn cancel(instance: Uuid) {
             return;
         }
     }
-    held.progress.insert(instance, Progress::Cancelled);
+    if held.progress.get(&instance) != Some(&Progress::Done) {
+        held.progress.insert(instance, Progress::Cancelled);
+    }
 }
 
 /// Record a refusal [`request`] answered without ever spawning a thread, so the

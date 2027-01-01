@@ -708,6 +708,7 @@ mod neutral_export;
 
 mod cache;
 mod clip_shutter;
+mod damaged;
 mod depths;
 mod edges;
 mod film_strip;
@@ -720,6 +721,7 @@ mod graph_time;
 mod keep_width;
 mod matrix;
 mod motion;
+mod nested_comps;
 mod particles;
 mod playback;
 mod scene;

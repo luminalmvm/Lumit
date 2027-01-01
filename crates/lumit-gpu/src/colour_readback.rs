@@ -39,11 +39,10 @@ impl PendingReadback {
         if let Some(mapped) = self.take_mapped(ctx) {
             return mapped;
         }
-        // The mapping is answered on a poll after the copy, so one more that
-        // waits for everything settles it.
+        // The mapping is answered on a poll after the copy, which may be
+        // another thread's, so one more poll and then wait for the answer.
         ctx.device.poll(wgpu::Maintain::Wait);
-        self.take_mapped(ctx)
-            .unwrap_or_else(|| Err(GpuError::Readback("read-back never finished".into())))
+        self.answered(ctx)
     }
 
     /// The buffer back for the next read-back, once the bytes are out and

@@ -199,13 +199,7 @@ const ECHO_WHEN: &[EnabledWhen] = &[
 /// its echoes are a comp frame apart.
 #[must_use]
 pub fn echo_time(echo: &crate::model::EffectInstance, lt: f64) -> Option<f64> {
-    echo.params
-        .iter()
-        .find(|p| p.id == "echo_time")
-        .and_then(|p| match &p.value {
-            crate::model::EffectValue::Float(v) => Some(v.value_at(lt)),
-            _ => None,
-        })
+    echo.float_at("echo_time", lt)
 }
 
 pub struct EchoDef;
@@ -233,12 +227,6 @@ impl EffectDef for EchoDef {
 /// counted as its kernel counts them.
 #[must_use]
 pub fn shown(echo: &crate::model::EffectInstance, lt: f64) -> i32 {
-    echo.params
-        .iter()
-        .find(|p| p.id == "echoes")
-        .and_then(|p| match &p.value {
-            crate::model::EffectValue::Float(v) => Some(v.value_at(lt)),
-            _ => None,
-        })
+    echo.float_at("echoes", lt)
         .map_or(4, |n| (n.round() as i32).clamp(1, 16))
 }

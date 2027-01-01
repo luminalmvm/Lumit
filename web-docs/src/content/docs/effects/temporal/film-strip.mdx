@@ -4,6 +4,7 @@ description: "Prints a layer's frames on a length of film that runs past."
 ---
 
 import Compare from "../../../../components/Compare.astro";
+import Shot from "../../../../components/Shot.astro";
 
 Film strip is a [Temporal](/effects/#temporal) effect.
 
@@ -139,13 +140,15 @@ takes the composition's camera, lights and shadows. Light and shadow pass throug
 **Loop** or **Loop the loop**. It writes the layer's **Position** and **Rotation x** keyframes,
 replacing any that were there, and sets **Direction** to **Horizontal**.
 
+<Shot file="film-strip-new-path.webp" caption="Film on the Coil path, and the New path menu open in Effect controls." />
+
 **Draw** starts a path of your own. Click in the Viewer to add points, each at the depth of the
 middle of the composition. Click the first point to join the ends. Click the last point, press
 `Enter` or press **Done** to finish. `Ctrl+Z` or `Backspace` removes the last point, and `Esc`
 puts everything back.
 
-The path stays visible in the Viewer while a film that follows it is selected. Drag its
-keyframes to bend the film.
+The path shows in the Viewer while the **Film strip** heading is selected, and after a click on
+the film itself. Drag its keyframes to bend the film.
 
 - **Follow**: with **Off**, the film is flat and fills the layer. With **Motion path**, it
   follows the keyframes. Under two **Position** keyframes the film stays flat.
@@ -174,8 +177,11 @@ through a **Layer** row shows its film flat.
 On the effect's menu under **Presets**: **Print**, **Light table**, **Negative**, **Projector**,
 **Home movie** and **70 mm**.
 
+<Shot file="film-strip-presets.webp" caption="Print, Light table and Negative along the top. Projector, Home movie and 70 mm below." />
+
 ## Related
 
+- [A clip on a strip of film](/tutorials/film-strip/)
 - [Film](/effects/stylise/film/)
 - [Scratches](/effects/generate/scratches/)
 - [Echo](/effects/temporal/echo/)

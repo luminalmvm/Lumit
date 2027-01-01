@@ -192,7 +192,8 @@ pub(super) fn open_links(
             }
             opened.push((instance, def, processor));
         } else if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
-            crate::gpufx::ofx::note(instance.id, Some(NOT_OPENED.to_owned()));
+            let off = matches!(&def, Definition::Plugin(plugin) if plugin.switched_off());
+            crate::gpufx::ofx::note(instance.id, (!off).then(|| NOT_OPENED.to_owned()));
         }
     }
     opened

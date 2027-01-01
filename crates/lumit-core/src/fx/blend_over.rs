@@ -1,10 +1,11 @@
 use super::cpu::blend_pixel;
+use super::effects::correction::maths::unpremult;
 
 pub(super) fn pixel(mode: u32, d: [f32; 4], s: [f32; 4]) -> [f32; 4] {
     if matches!(mode, 6 | 7 | 8 | 10) || s[3] <= 0.0 || (d[3] >= 1.0 && s[3] >= 1.0) {
         return blend_pixel(mode, d, s);
     }
-    let (under, own) = (straight(d), straight(s));
+    let (under, own) = (unpremult(d), unpremult(s));
     let b = blend_pixel(
         mode,
         [under[0], under[1], under[2], 1.0],
@@ -13,14 +14,6 @@ pub(super) fn pixel(mode: u32, d: [f32; 4], s: [f32; 4]) -> [f32; 4] {
     let met = (d[3] / s[3]).clamp(0.0, 1.0);
     let share = |c: usize| (own[c] * (1.0 - met) + b[c] * met) * s[3];
     [share(0), share(1), share(2), s[3]]
-}
-
-fn straight(c: [f32; 4]) -> [f32; 3] {
-    if c[3] > 0.0 {
-        [c[0] / c[3], c[1] / c[3], c[2] / c[3]]
-    } else {
-        [0.0; 3]
-    }
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
@@ -80,15 +81,12 @@ mixin StatusPoller<T, W extends StatefulWidget> on State<W> {
     final was = status;
     if (next != was) setState(() => status = next);
     if (hasLanded(was, next)) {
-      onChanged();
-      // Re-reading is not enough on its own. A job landing moves
-      // neither the playhead nor the document's revision, so the picture would
-      // still be the one banked before it, and the Viewer — keyed by exactly
-      // those two — would have no reason to ask the engine again. Both are told
-      // here, at the one place that knows a job has landed.
-      final ui = Provider.of<LumitUiState>(context, listen: false);
-      ui.solveLanded.value++;
-      ui.requestFrame();
+      if (SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _landed());
+      } else {
+        _landed();
+      }
     }
     if (isMoving(next)) {
       _timer ??= Timer.periodic(statusPoll, (_) => sample());
@@ -96,5 +94,18 @@ mixin StatusPoller<T, W extends StatefulWidget> on State<W> {
       _timer?.cancel();
       _timer = null;
     }
+  }
+
+  void _landed() {
+    if (!mounted) return;
+    onChanged();
+    // Re-reading is not enough on its own. A job landing moves
+    // neither the playhead nor the document's revision, so the picture would
+    // still be the one banked before it, and the Viewer — keyed by exactly
+    // those two — would have no reason to ask the engine again. Both are told
+    // here, at the one place that knows a job has landed.
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    ui.solveLanded.value++;
+    ui.requestFrame();
   }
 }

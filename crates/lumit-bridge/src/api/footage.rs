@@ -5,10 +5,7 @@ use uuid::Uuid;
 
 use flutter_rust_bridge::frb;
 
-use crate::api::{
-    state::{LumitBridgeState, PROJECTS},
-    BridgeError,
-};
+use crate::api::{state::LumitBridgeState, BridgeError};
 
 // Not feature-gated: `thumbnail` is declared whatever the build, so its return
 // type has to exist whatever the build.
@@ -178,9 +175,7 @@ impl FootageReference {
     pub(crate) fn snapshot(
         &self,
     ) -> Result<(Arc<lumit_core::model::Document>, Option<PathBuf>), BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        Ok((proj.store.snapshot(), proj.path.clone()))
+        crate::api::state::lookup::snapshot(&*self.project()?)
     }
 
     /// [`Self::resolve_in`] for the open project.
@@ -774,13 +769,7 @@ pub(crate) fn attach_proxy(
     item: Uuid,
     path: &std::path::Path,
 ) -> Result<(), BridgeError> {
-    let proj = {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        projects
-            .get(&project)
-            .ok_or(BridgeError::InvalidProject)?
-            .clone()
-    };
+    let proj = crate::api::state::lookup::project(project)?;
 
     let media = {
         let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;

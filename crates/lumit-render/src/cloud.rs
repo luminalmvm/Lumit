@@ -336,6 +336,7 @@ impl Realiser<'_> {
             [0.0; 4],
             std::slice::from_ref(&d.source),
         );
+        let key = key.filter(|_| !crate::cancel::requested());
         self.fx.cloud_map(&self.ctx, key, &picture)
     }
 

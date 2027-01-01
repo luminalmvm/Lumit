@@ -1,4 +1,7 @@
 use crate::{GpuContext, GpuError, MappedReadback, PendingReadback};
+use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+
+const LONGEST_ANSWER: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl PendingReadback {
     pub fn take_mapped(&mut self, ctx: &GpuContext) -> Option<Result<MappedReadback, GpuError>> {
@@ -6,27 +9,37 @@ impl PendingReadback {
             return None;
         }
         match self.done.try_recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                self.taken = true;
-                return Some(Err(GpuError::Readback(e.to_string())));
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.taken = true;
-                return Some(Err(GpuError::Readback("mapping abandoned".into())));
-            }
+            Err(TryRecvError::Empty) => None,
+            answer => Some(self.took(ctx, answer.ok())),
         }
+    }
+
+    pub(crate) fn answered(&mut self, ctx: &GpuContext) -> Result<MappedReadback, GpuError> {
+        ctx.readable()?;
+        match self.done.recv_timeout(LONGEST_ANSWER) {
+            Err(RecvTimeoutError::Timeout) => {
+                Err(GpuError::Readback("read-back never finished".into()))
+            }
+            answer => self.took(ctx, answer.ok()),
+        }
+    }
+
+    fn took(
+        &mut self,
+        ctx: &GpuContext,
+        answer: Option<Result<(), wgpu::BufferAsyncError>>,
+    ) -> Result<MappedReadback, GpuError> {
         self.taken = true;
-        if let Err(e) = ctx.readable() {
-            return Some(Err(e));
-        }
-        Some(Ok(MappedReadback {
+        answer
+            .ok_or_else(|| GpuError::Readback("mapping abandoned".into()))?
+            .map_err(|e| GpuError::Readback(e.to_string()))?;
+        ctx.readable()?;
+        Ok(MappedReadback {
             buffer: self.buffer.clone(),
             width: self.width,
             height: self.height,
             padded: self.padded,
-        }))
+        })
     }
 }
 

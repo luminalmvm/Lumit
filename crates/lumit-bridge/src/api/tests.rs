@@ -40,6 +40,7 @@ mod blend_addon_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
 mod film_strip_tests;
+mod freed_tests;
 mod group_clock_tests;
 mod held_keys_tests;
 mod item_tests;
@@ -52,6 +53,7 @@ mod paint_tests;
 mod path_key_clipboard_tests;
 #[cfg(feature = "media")]
 mod placed_video_tests;
+mod random_edit_tests;
 mod template_tests;
 mod texture_tests;
 mod transcript_tests;
@@ -2126,6 +2128,27 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     plain
         .set_audio_routes(Some(bus.layer_id), Vec::new())
         .expect("routed");
+    let commit = |op| {
+        let state = project.state().expect("state");
+        let state = state.read().expect("read");
+        state.store.commit(op).expect("committed");
+    };
+    let (of, picture) = (comp.id, solid.layer_id);
+    commit(lumit_core::ops::Op::SetLayerDuck {
+        comp: of,
+        layer: picture,
+        duck: Some(lumit_core::mixer::Duck::behind(plain.layer_id)),
+    });
+    commit(lumit_core::ops::Op::SetLayerParent {
+        comp: of,
+        layer: picture,
+        parent: Some(row.layer_id),
+    });
+    commit(lumit_core::ops::Op::SetLayerParent {
+        comp: of,
+        layer: plain.layer_id,
+        parent: Some(picture),
+    });
 
     // What the two rows held before the pack, off the document itself.
     let snapshot = || {
@@ -2169,6 +2192,9 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
 
     let doc = snapshot();
     let scene = doc.comp(comp.id).expect("the scene");
+    let picture = &scene.layers[1];
+    assert_eq!(picture.duck.map(|d| d.behind), Some(packed.layer_id));
+    assert_eq!(picture.parent, None, "the row it followed is in the mix");
     let nested = |layer: &Layer| match layer.kind {
         LayerKind::Precomp { comp } => comp,
         _ => panic!("a Precomp layer"),
@@ -2181,6 +2207,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // The mix comp: one Precomp layer per row, in the order the rows stood
     // in, each carrying its row's name, clock, gain, label and switches.
     let mix = doc.comp(nested(&scene.layers[0])).expect("the mix comp");
+    assert!(mix.layers.iter().all(|l| l.parent.is_none()));
     assert_eq!(mix.layers.len(), 3);
     assert_eq!(mix.layers[2], scene_bus);
     assert_eq!(mix.layers[1].audio_routes.output, Some(mix.layers[2].id));
@@ -8284,7 +8311,7 @@ fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
     // plugin's own sentence.
     assert!(crate::api::track::press_plugin_now(&target, effect, "nothing", 0).is_err());
     assert!(lumit_render::gpufx::ofx::error_of(effect).is_some());
-    lumit_render::gpufx::ofx::clear_errored(effect);
+    lumit_render::gpufx::ofx::note(effect, None);
 
     let at = |n, d| Rational::new(n, d).expect("a time");
     let row = comp.add_sequence_layer(None).expect("a row");
@@ -8665,8 +8692,8 @@ fn a_plugin_that_fails_a_frame_badges_its_layer_and_the_next_frame_clears_it() {
         "a key is never shown to a person as a sentence"
     );
 
-    lumit_render::gpufx::ofx::clear_errored(instance.id);
-    lumit_render::gpufx::ofx::clear_errored(off.id);
+    lumit_render::gpufx::ofx::note(instance.id, None);
+    lumit_render::gpufx::ofx::note(off.id, None);
 }
 
 // ---------------------------------------------------------------------------

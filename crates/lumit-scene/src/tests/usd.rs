@@ -734,3 +734,41 @@ fn a_usd_scene_lists_only_files_it_could_use() {
     std::fs::write(&path, text).unwrap();
     assert!(crate::dependants(&path).is_empty());
 }
+
+const SWARM: &str = r#"#usda 1.0
+( metersPerUnit = 1 upAxis = "Y" startTimeCode = 0 timeCodesPerSecond = 1 )
+def PointInstancer "I"
+{
+    rel prototypes = </I/P>
+    int[] protoIndices = [0, 0]
+    int64[] ids.timeSamples = { 0: [5, 7], 2: [7, 9], 4: [7, 9] }
+    point3f[] positions.timeSamples = {
+        0: [(0, 0, 0), (1, 0, 0)], 2: [(3, 0, 0), (9, 0, 0)], 4: [(3, 4, 0), (9, 9, 0)] }
+    quath[] orientations.timeSamples = {
+        0: [(1, 0, 0, 0), (1, 0, 0, 0)], 2: [(0.5, 0, 0, 0.8660254), (1, 0, 0, 0)] }
+    def Mesh "P"
+    {
+        point3f[] points = [(1, 0, 0), (2, 0, 0), (1, 1, 0)]
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+    }
+}
+"#;
+
+#[test]
+fn usd_instances_move_turn_and_come_and_go() {
+    let scene = read("swarm.usda", SWARM.as_bytes());
+    assert_eq!(scene.meshes.len(), 1);
+    let [gone, stays, new] = ["I/I 1", "I/I 2", "I/I 2#2"].map(|path| named(&scene, path));
+    for (time, x) in [(0.0, 1.0), (1.9, 1.0), (2.0, 0.0), (4.0, 0.0)] {
+        close(at(&scene, time, gone, 0), [x, 0.0, 0.0]);
+    }
+    let high = 0.75f32.sqrt();
+    close(at(&scene, 0.0, stays, 0), [2.0, 0.0, 0.0]);
+    close(at(&scene, 0.5, stays, 0), [1.5 + high, 0.5, 0.0]);
+    close(at(&scene, 1.0, stays, 0), [2.5, high, 0.0]);
+    close(at(&scene, 3.0, stays, 0), [2.5, 2.0 + high, 0.0]);
+    close(at(&scene, 1.9, new, 0), at(&scene, 0.0, new, 1).to_array());
+    close(at(&scene, 2.0, new, 0), [10.0, 0.0, 0.0]);
+    close(at(&scene, 3.0, new, 1), [11.0, 4.5, 0.0]);
+}

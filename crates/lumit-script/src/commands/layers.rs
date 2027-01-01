@@ -1,5 +1,5 @@
 use lumit_core::anim::Property;
-use lumit_core::edits;
+use lumit_core::edits::{self, layers::Selection};
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::motion_path::MotionPath;
 use lumit_core::ops::Op;
@@ -45,20 +45,6 @@ pub(super) struct AddArgs {
     size: Option<f64>,
     fields: Option<serde_json::Map<String, Value>>,
     audio_only: Option<bool>,
-}
-
-pub(super) fn holds(doc: &Document, comp: &Composition, id: Uuid, seen: &mut Vec<Uuid>) -> bool {
-    edits::nested_comps(doc, comp).into_iter().any(|inner| {
-        if inner == id {
-            return true;
-        }
-        if seen.contains(&inner) {
-            return false;
-        }
-        seen.push(inner);
-        doc.comp(inner)
-            .is_some_and(|inner| holds(doc, inner, id, seen))
-    })
 }
 
 struct Addition {
@@ -768,12 +754,11 @@ pub(super) fn layer_delete(host: &dyn Host, a: LayerArgs) -> Result<Value, Scrip
     let doc = store.snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let layer = find_layer(comp, &a.layer)?.id;
-    commit(
-        store,
-        vec![Op::RemoveLayer {
-            comp: comp.id,
-            layer,
-        }],
-    )?;
+    let ops = Selection::resolve(comp, &[layer]).map(|s| s.removal())?;
+    let op = edits::layers::stay_put(&doc, Op::Batch { ops }, &|doc, comp, layer| {
+        let at = doc.comp(comp).map(|c| store.playhead_time(c));
+        host.parent_ops(comp, layer, None, at.unwrap_or(CompTime(Rational::ZERO)))
+    });
+    commit(store, vec![op])?;
     Ok(json!({ "deleted": layer }))
 }

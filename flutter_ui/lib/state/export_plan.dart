@@ -71,8 +71,42 @@ const List<String> exportNameTokens = [
   'version',
 ];
 
+(int, int)? cutTo((int, int) range, int frames) {
+  final (start, end) = (max(0, range.$1), min(frames, range.$2));
+  return end > start ? (start, end) : null;
+}
+
+(int, int) rangeBy((int, int) range, int by) =>
+    (range.$1 + by, range.$2 + by);
+
+(int, int)? insideBy(
+        (int, int)? inside, (int, int) range, int was, int now) =>
+    now < was && range.$2 <= was ? range : inside;
+
+ExportDraft draftBy(ExportDraft draft, int by) {
+  if (by == 0) return draft;
+  final spec = draft.spec;
+  return (
+    spec: spec.rangeStartFrame < 0 && spec.rangeEndFrame < 0
+        ? spec
+        : exportSpecOver(
+            spec: spec,
+            first: spec.rangeStartFrame + by,
+            end: spec.rangeEndFrame + by),
+    base: draft.base,
+    path: draft.path,
+    over: draft.over,
+    span: draft.span,
+    range: rangeBy(draft.range, by),
+    divisor: draft.divisor,
+    on: draft.on,
+    stays: draft.stays,
+  );
+}
+
 class ExportTiming {
-  ExportTiming._(this.frames, this.automatic, this.editFrames, this.work);
+  ExportTiming._(this.frames, this.automatic, this.editFrames, this.work,
+      this.start, this.trimmed);
 
   factory ExportTiming.of(CompositionReference comp) {
     final frames = comp.durationFrames();
@@ -87,13 +121,17 @@ class ExportTiming {
         work = (start, last.clamp(start + 1, frames));
       }
     }
-    return ExportTiming._(frames, automatic, edit, work);
+    final clock = comp.frameClock();
+    return ExportTiming._(
+        frames, automatic, edit, work, clock.startFrame, clock.trimmed);
   }
 
   final int frames;
   final bool automatic;
   final int editFrames;
   final (int, int)? work;
+  final int start;
+  final int trimmed;
 
   int get limit => editFrames > frames ? editFrames : frames;
 }
@@ -122,7 +160,10 @@ class ExportFile {
 }
 
 class ExportGroup {
-  ExportGroup(this.comp, this.files, {this.over = false});
+  ExportGroup(this.comp, this.files,
+      {this.over = false, int? trimmed, int? frames})
+      : _trimmed = trimmed,
+        _frames = frames;
 
   final CompositionReference comp;
   final List<ExportFile> files;
@@ -135,6 +176,9 @@ class ExportGroup {
   List<String> buses = const [];
   bool seeThrough = false;
   late ExportTiming timing;
+  int? _trimmed;
+  int? _frames;
+  (int, int)? inside;
 
   void read() {
     final settings = comp.getSettings();
@@ -144,6 +188,17 @@ class ExportGroup {
     height = settings.height;
     fps = settings.fpsNum / settings.fpsDen;
     timing = ExportTiming.of(comp);
+    final by = (_trimmed ?? timing.trimmed) - timing.trimmed;
+    _trimmed = timing.trimmed;
+    if (lead case final draft?) {
+      final kept = insideBy(
+          inside, draft.range, _frames ?? timing.frames, timing.frames);
+      inside = kept == null ? null : rangeBy(kept, by);
+    }
+    _frames = timing.frames;
+    for (final file in by == 0 ? const <ExportFile>[] : files) {
+      if (file.draft case final draft?) file.draft = draftBy(draft, by);
+    }
     if (was.$1 > 0 && was != (width, height, fps)) {
       for (final file in files) {
         if (file.draft case final draft?) file.draft = fittedTo(comp, draft);
@@ -187,10 +242,9 @@ class ExportGroup {
     return switch (span) {
       ExportSpan.workArea => timing.work ?? whole,
       ExportSpan.edit when timing.editFrames > 0 => (0, timing.editFrames),
-      ExportSpan.custom || ExportSpan.region when draft != null => () {
-          final start = draft.range.$1.clamp(0, limit - 1);
-          return (start, draft.range.$2.clamp(start + 1, limit));
-        }(),
+      ExportSpan.custom || ExportSpan.region when draft != null =>
+        cutTo(draft.range, draft.range == inside ? timing.frames : limit) ??
+            whole,
       _ => whole,
     };
   }
@@ -256,12 +310,19 @@ class ExportList extends ChangeNotifier {
       [
         last == null
             ? ExportGroup(comp, [ExportFile()])
-            : ExportGroup(comp, _filesOf(comp, last), over: last.over),
+            : _again(comp, last),
       ],
       app: app,
       folder: last?.folder ?? folder,
     );
   }
+
+  static ExportGroup _again(
+          CompositionReference comp, BridgeExportList last) =>
+      ExportGroup(comp, _filesOf(comp, last),
+          over: last.over,
+          trimmed: last.trimmed,
+          frames: last.frames > 0 ? last.frames : null);
 
   static List<ExportFile> _filesOf(
       CompositionReference comp, BridgeExportList last) {
@@ -487,6 +548,8 @@ class ExportList extends ChangeNotifier {
                   ),
             ],
       over: own?.over ?? last?.over ?? false,
+      trimmed: last?.trimmed,
+      frames: last != null && last.frames > 0 ? last.frames : null,
     )..read();
     if (next.files.isEmpty) next.files.add(ExportFile());
     groups.add(next);
@@ -603,11 +666,18 @@ class ExportList extends ChangeNotifier {
         return template.isEmpty ? exportNameComp : template;
       }();
 
+  String get _projectPath {
+    try {
+      return app.project?.path() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   List<(String, String)> wordsOf(ExportFile file) {
     final of = groupOf(file);
     final spec = file.draft?.spec;
-    final path = app.project?.path() ?? '';
-    final project = path.split(RegExp(r'[/\\]')).last;
+    final project = _projectPath.split(RegExp(r'[/\\]')).last;
     final (width, height) =
         spec == null ? (of.width, of.height) : of.sizeOf(spec);
     final preset = spec?.preset ?? '';
@@ -1126,6 +1196,8 @@ class ExportList extends ChangeNotifier {
           ],
           folder: folder,
           span: of.span.name,
+          trimmed: of.timing.trimmed,
+          frames: of.timing.frames,
           over: of.over,
         ),
       ));

@@ -842,15 +842,7 @@ pub(crate) fn set_device(id: Option<String>) {
         return;
     }
     st.wanted_device = id;
-    st.device_gen = st.device_gen.wrapping_add(1);
-    stop_build(&st);
-    st.bakes.clear_clip_analysis();
-    st.playing = false;
-    forget(&mut st);
-    st.pending_start = None;
-    // Untried rather than Unavailable even when the last attempt found nothing:
-    // choosing a device is exactly the moment to look again.
-    st.device = Device::Untried;
+    reopen(&mut st);
 }
 
 /// The playback clock: `(seconds, is_playing, loaded)`.
@@ -863,9 +855,9 @@ pub(crate) fn clock_for(timeline: bool) -> (f64, bool, bool) {
     engine::clock_for(timeline)
 }
 
-/// The output went away: drop the engine and prepare the comp again, which
-/// opens the chosen output or the system default, starting where the clock
-/// had got to and playing if it was.
+/// The output went away or another was chosen: drop the engine and prepare the
+/// comp again, which opens the chosen output or the system default, starting
+/// where the clock had got to and playing if it was.
 fn reopen(st: &mut AudioState) {
     // Where the mix had got to, not where it was heard: the offset is the
     // picture's to apply.
@@ -894,10 +886,11 @@ fn reopen(st: &mut AudioState) {
             .map(|doc| (comp, doc))
     });
     st.device_gen = st.device_gen.wrapping_add(1);
-    st.device_changes = st.device_changes.saturating_add(1);
     stop_build(st);
     st.bakes.clear_clip_analysis();
     forget(st);
+    // Untried rather than Unavailable even when the last attempt found nothing:
+    // this is exactly the moment to look again.
     st.device = Device::Untried;
     st.starved = 0;
     st.pending_start = None;
