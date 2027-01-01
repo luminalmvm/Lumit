@@ -24,7 +24,7 @@ fn descriptor(size: u64) -> wgpu::BufferDescriptor<'static> {
     }
 }
 
-struct Pool {
+pub(crate) struct Pool {
     export: Export,
     device: wgpu::Device,
     buffer: wgpu::Buffer,
@@ -32,10 +32,6 @@ struct Pool {
     format: wgpu::TextureFormat,
     pack: wgpu::ComputePipeline,
     unpack: wgpu::ComputePipeline,
-}
-
-thread_local! {
-    static POOL:std::cell::RefCell<Option<Pool>>=const{std::cell::RefCell::new(None)};
 }
 
 impl Drop for Pool {
@@ -201,8 +197,9 @@ pub fn exchange(
     if size > limits.max_buffer_size {
         return Ok(None);
     }
-    let Some(pool) = POOL
-        .take()
+    let held = || ctx.planes.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = held().take();
+    let Some(pool) = kept
         .filter(|p| p.device == ctx.device && p.size >= size && p.format == ctx.working())
         .or_else(|| Pool::new(ctx, size))
     else {
@@ -248,7 +245,7 @@ pub fn exchange(
     });
     ctx.submit(acquire.into_iter().chain([unpack.finish()]));
     if out.is_ok() {
-        POOL.set(Some(pool))
+        let _before = held().replace(pool);
     }
     out
 }
