@@ -28,7 +28,7 @@ pub(crate) fn rot_z(deg: f64) -> Mat3 {
     [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
 }
 
-fn mul(a: &Mat3, b: &Mat3) -> Mat3 {
+pub(crate) fn mul(a: &Mat3, b: &Mat3) -> Mat3 {
     let mut out = [[0.0; 3]; 3];
     for (r, row) in out.iter_mut().enumerate() {
         for (c, cell) in row.iter_mut().enumerate() {
@@ -707,6 +707,7 @@ pub(crate) fn eye_frame(pose: &CameraPose) -> Place {
             [m[0][2], m[1][2], m[2][2]],
         ],
         t: (0.0, 0.0, 0.0),
+        lean: UPRIGHT,
     };
     let t = back.vector(pose.position);
     Place {
@@ -767,36 +768,132 @@ pub fn unproject(
 pub struct Place {
     pub m: Mat3,
     pub t: (f64, f64, f64),
+    pub lean: [f64; 4],
 }
 
+pub const UPRIGHT: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
+
 impl Place {
+    #[must_use]
+    pub fn warped(h: &Mat3) -> Place {
+        Place {
+            m: [
+                [h[0][0], h[0][1], 0.0],
+                [h[1][0], h[1][1], 0.0],
+                [0.0, 0.0, 1.0],
+            ],
+            t: (h[0][2], h[1][2], 0.0),
+            lean: [h[2][0], h[2][1], 0.0, h[2][2]],
+        }
+    }
+
     /// `outer` applied after this one, the order a parent wraps its child.
     #[must_use]
     pub fn within(&self, outer: &Place) -> Place {
+        if self.lean == UPRIGHT && outer.lean == UPRIGHT {
+            return Place {
+                m: mul(&outer.m, &self.m),
+                t: outer.point(self.t),
+                lean: UPRIGHT,
+            };
+        }
+        let rows = |p: &Place| {
+            let [a, b, c] = p.m;
+            let row = |[x, y, z]: [f64; 3], t: f64| [x, y, z, t];
+            [row(a, p.t.0), row(b, p.t.1), row(c, p.t.2), p.lean]
+        };
+        let (o, i) = (rows(outer), rows(self));
+        let at = |r: usize, c: usize| (0..4).map(|k| o[r][k] * i[k][c]).sum::<f64>();
         Place {
-            m: mul(&outer.m, &self.m),
-            t: outer.point(self.t),
+            m: [0, 1, 2].map(|r| [0, 1, 2].map(|c| at(r, c))),
+            t: (at(0, 3), at(1, 3), at(2, 3)),
+            lean: [0, 1, 2, 3].map(|c| at(3, c)),
         }
     }
 
     #[must_use]
     pub fn point(&self, p: (f64, f64, f64)) -> (f64, f64, f64) {
-        let v = self.vector(p);
-        (v.0 + self.t.0, v.1 + self.t.1, v.2 + self.t.2)
+        let v = self.turned(p);
+        let at = (v.0 + self.t.0, v.1 + self.t.1, v.2 + self.t.2);
+        if self.lean == UPRIGHT {
+            return at;
+        }
+        let [a, b, c, k] = self.lean;
+        let w = a * p.0 + b * p.1 + c * p.2 + k;
+        (at.0 / w, at.1 / w, at.2 / w)
     }
 
     /// A direction carried through, which the position leaves alone.
     #[must_use]
     pub fn vector(&self, v: (f64, f64, f64)) -> (f64, f64, f64) {
+        if self.lean == UPRIGHT {
+            return self.turned(v);
+        }
+        let [a, b, c, k] = self.lean;
+        let (to, t) = (self.turned(v), self.t);
+        let by = (a * v.0 + b * v.1 + c * v.2) / k;
+        (
+            (to.0 - t.0 * by) / k,
+            (to.1 - t.1 * by) / k,
+            (to.2 - t.2 * by) / k,
+        )
+    }
+
+    fn turned(&self, v: (f64, f64, f64)) -> (f64, f64, f64) {
         let m = &self.m;
         let at = |r: usize| m[r][0] * v.0 + m[r][1] * v.1 + m[r][2] * v.2;
         (at(0), at(1), at(2))
+    }
+
+    #[must_use]
+    pub fn level_at(&self, p: (f64, f64, f64)) -> Place {
+        if self.lean == UPRIGHT {
+            return *self;
+        }
+        let [a, b, c, k] = self.lean;
+        let w = a * p.0 + b * p.1 + c * p.2 + k;
+        if w <= 1e-6 {
+            return Place {
+                lean: UPRIGHT,
+                ..*self
+            };
+        }
+        let at = self.point(p);
+        let to = [at.0, at.1, at.2];
+        let flat = Place {
+            m: [0, 1, 2].map(|r| [0, 1, 2].map(|c| (self.m[r][c] - to[r] * self.lean[c]) / w)),
+            t: (0.0, 0.0, 0.0),
+            lean: UPRIGHT,
+        };
+        let off = flat.turned(p);
+        Place {
+            t: (at.0 - off.0, at.1 - off.1, at.2 - off.2),
+            ..flat
+        }
     }
 
     /// The placement that undoes this one. `None` under a scale of nought,
     /// which flattens everything onto a line or a point.
     #[must_use]
     pub fn invert(&self) -> Option<Place> {
+        if self.lean != UPRIGHT {
+            let (l, k) = (self.lean, self.lean[3]);
+            let t = [self.t.0, self.t.1, self.t.2];
+            let square = Place {
+                m: [0, 1, 2].map(|r| [0, 1, 2].map(|c| self.m[r][c] - t[r] * l[c] / k)),
+                t: (0.0, 0.0, 0.0),
+                lean: UPRIGHT,
+            };
+            let back = square.invert()?;
+            let q = back.vector(self.t);
+            let down = |c: usize| (0..3).map(|r| l[r] * back.m[r][c]).sum::<f64>();
+            let far = 1.0 / k + (l[0] * q.0 + l[1] * q.1 + l[2] * q.2) / (k * k);
+            return Some(Place {
+                m: back.m,
+                t: (-q.0 / k, -q.1 / k, -q.2 / k),
+                lean: [-down(0) / k, -down(1) / k, -down(2) / k, far],
+            });
+        }
         let m = &self.m;
         let cofactor = |r0: usize, r1: usize, c0: usize, c1: usize| {
             m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0]
@@ -826,11 +923,13 @@ impl Place {
         let back = Place {
             m: inv,
             t: (0.0, 0.0, 0.0),
+            lean: UPRIGHT,
         };
         let t = back.vector(self.t);
         Some(Place {
             m: inv,
             t: (-t.0, -t.1, -t.2),
+            lean: UPRIGHT,
         })
     }
 }
@@ -856,6 +955,7 @@ pub fn place(
     let turned = Place {
         m,
         t: (0.0, 0.0, 0.0),
+        lean: UPRIGHT,
     }
     .vector(anchor);
     Place {
@@ -865,6 +965,7 @@ pub fn place(
             position.1 - turned.1,
             position.2 - turned.2,
         ),
+        lean: UPRIGHT,
     }
 }
 

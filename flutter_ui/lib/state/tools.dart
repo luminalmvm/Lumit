@@ -101,6 +101,7 @@ enum ToolMode {
   puppetBend(ToolGroup.puppet, LumitIcon.puppetBend, ready: true),
 
   trackPoint(ToolGroup.track, LumitIcon.trackPoint, ready: true),
+  trackSurface(ToolGroup.track, LumitIcon.trackSurface, ready: true),
 
   // Moving the composition's active camera by dragging on the picture:
   // orbit round what it is looking at, track across, dolly in. The unified
@@ -157,6 +158,7 @@ enum ToolMode {
         ToolMode.puppetOverlap => l10n.toolPuppetOverlap,
         ToolMode.puppetBend => l10n.toolPuppetBend,
         ToolMode.trackPoint => l10n.toolTrackPoint,
+        ToolMode.trackSurface => l10n.toolTrackSurface,
         ToolMode.cameraUnified => l10n.toolCameraUnified,
         ToolMode.cameraOrbit => l10n.toolCameraOrbit,
         ToolMode.cameraPan => l10n.toolCameraPan,

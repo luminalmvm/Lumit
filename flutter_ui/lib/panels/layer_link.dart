@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../shell/menu_layer_frb.dart' show selectedEntries;
+import '../state/point_tracking.dart' show canPin;
 import '../state/timeline_columns.dart' show layerLinkWidth;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -177,8 +178,15 @@ class _LinkDrag extends ChangeNotifier {
     ];
   }
 
-  List<BridgeLayerEntry> _linkable(LayerRowAt to) =>
-      linkable(mark.kind, _from, to, ui.model.layers);
+  List<BridgeLayerEntry> _linkable(LayerRowAt to) {
+    final from = linkable(mark.kind, _from, to, ui.model.layers);
+    final on = _spot;
+    final surface = on != null &&
+        ui.pointTracking
+            .pointsOf(on.layer)
+            .any((p) => p.surface && on.points.contains(p.id));
+    return surface ? [...from.where(canPin)] : from;
+  }
 
   void _aim() {
     final view = _view;
@@ -231,7 +239,7 @@ class _LinkDrag extends ChangeNotifier {
       final from = _linkable(to);
       if (from.isEmpty) return;
       if (spot != null) {
-        ui.pointTracking.attach(
+        ui.pointTracking.follow(
             [for (final e in from) e.layer], spot.layer, spot.points);
         return;
       }

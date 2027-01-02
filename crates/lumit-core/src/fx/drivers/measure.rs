@@ -319,7 +319,16 @@ pub(crate) fn world(
         let lt = crate::time::layer_time(t, l.start_offset.0);
         p.value_at_with_context(lt, Arc::new(own))
     };
+    let doc = &context.document;
+    let solves = crate::track::solve_store().map(|store| (doc, store));
     for (parent, child) in crate::tracking::links(comp, layer) {
+        if let Some(pin) = crate::tracking::surface::pin(comp, parent, child, t, &read, solves) {
+            let tr = &layer.transform;
+            let (x, y) = world.apply((read(layer, &tr.anchor_x), read(layer, &tr.anchor_y)));
+            let on = pin.place().level_at((x, y, 0.0));
+            let ([a, b, _], t) = (on.m, on.t);
+            return world.then(&Affine([a[0], b[0], a[1], b[1], t.0, t.1]));
+        }
         let carried = crate::tracking::carriers(comp, parent, child, t, &read);
         for on in carried.collect::<Vec<_>>().iter().rev() {
             let (sin, cos) = on.rotation_deg.2.to_radians().sin_cos();

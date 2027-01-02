@@ -502,7 +502,7 @@ class LayerBox {
     if (cube != null || marker) return wholeInFront ? corners : const [];
     final r = frameRect;
     if (r.isEmpty) return const [];
-    if (!map.projected) return corners;
+    if (!map.leans) return corners;
     final quad = [
       (r.left, r.top),
       (r.right, r.top),
@@ -1196,7 +1196,7 @@ List<BridgeVertex> verticesWithPointAdded(
 /// a step depends on where it is taken, so it is taken from [from], the
 /// press, which keeps the grabbed point under the pointer.
 Offset pointDeltaIn(LayerBox box, Offset screenDelta, {Offset? from}) {
-  final base = box.map.projected ? from ?? box.anchorScreen : Offset.zero;
+  final base = box.map.leans ? from ?? box.anchorScreen : Offset.zero;
   return box.map.layerOf(base + screenDelta) - box.map.layerOf(base);
 }
 
@@ -3070,7 +3070,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
                 for (final box in selected)
                   if (box.map.inFront(box.map.ax, box.map.ay))
                     box.anchorScreen +
-                      (box.map.projected
+                      (box.map.leans
                           ? Offset.zero
                           : move?.delta ?? Offset.zero),
               ]
@@ -3159,7 +3159,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // A move seen through a camera is drawn where it puts the layer, not slid
     // across the screen with the pointer.
     if (_drag == _GizmoDrag.move &&
-        box.map.projected &&
+        box.map.leans &&
         box.draggable &&
         !_riders.contains(box.id) &&
         widget.uiState.selectedLayerIds.contains(box.id)) {
@@ -3970,7 +3970,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final moves = <LayerBox, Offset>{};
     for (final box in boxes) {
       var (px, py) = (box.map.px, box.map.py);
-      for (var i = 0; i < (box.map.projected ? 4 : 1); i++) {
+      for (var i = 0; i < (box.map.leans ? 4 : 1); i++) {
         final moved = i == 0
             ? box
             : box.pivotedAt(Offset(box.map.ax, box.map.ay), Offset(px, py));
@@ -4700,7 +4700,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       ...widget.uiState.selectedLayerIds,
       for (final box in widget.boxes)
         if (box.isClip) box.id,
-    });
+    }..remove(widget.uiState.pointTracking.pickedOn?.internallayerId));
     if (hit == null || !_canMove(hit) || (only != null && _selectionTool)) {
       // While a path is being edited, a drag sweeps its points rather than
       // moving a layer.
@@ -5276,19 +5276,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // Seen through a camera the turn is measured on the layer's own plane,
     // round its anchor, so the knob stays under the pointer on a tilted
     // layer.
-    Offset onPlane(Offset at) {
-      final p = map.layerOf(at);
-      return Offset((p.dx - map.ax) * map.sx, (p.dy - map.ay) * map.sy);
-    }
-
     _swept = sweptAbout(
-      map.projected ? Offset.zero : box.anchorScreen,
-      from: map.projected ? onPlane(_origin) : _origin,
-      to: map.projected ? onPlane(_pointer) : _pointer,
+      map.leans ? Offset.zero : box.anchorScreen,
+      from: map.leans ? map.onPlane(_origin) : _origin,
+      to: map.leans ? map.onPlane(_pointer) : _pointer,
       last: _swept,
     );
     return rotationForDrag(
-      swept: map.mirrored ? -_swept : _swept,
+      swept: map.mirrored && !map.leans ? -_swept : _swept,
       current: box.rotationDegrees,
       uniform: HardwareKeyboard.instance.isShiftPressed,
     );
@@ -6159,7 +6154,7 @@ class _GizmoPainter extends CustomPainter {
   /// How far a move in flight has carried [box] on screen. A box seen through
   /// a camera is drawn where the move puts it instead, since perspective
   /// makes a move more than a slide across the screen.
-  Offset _shift(LayerBox box) => box.map.projected ? Offset.zero : moved;
+  Offset _shift(LayerBox box) => box.map.leans ? Offset.zero : moved;
 
   /// [box]'s outline moved by [shift]: a model's box edges, every other
   /// layer's corners.
@@ -6244,7 +6239,7 @@ class _GizmoPainter extends CustomPainter {
   }) {
     final accent = colour ?? this.accent;
     if (vertices.isEmpty) return;
-    final projected = box.map.projected;
+    final projected = box.map.leans;
     final moved = _shift(box);
     // A selected point follows the pointer while it is being dragged, so the
     // path bends live rather than jumping on release. Seen through a camera

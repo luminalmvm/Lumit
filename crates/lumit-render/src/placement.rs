@@ -152,10 +152,7 @@ impl BakedPlace {
             .map(|pose| crate::export::camera_mat(self.comp.0, self.comp.1, pose));
         let to_comp = |p: [f32; 2]| {
             let at = place * glam::vec4(p[0], p[1], 0.0, 1.0);
-            let Some(camera) = seen else {
-                return Some([at.x, at.y]);
-            };
-            let clip = camera * at;
+            let clip = seen.map_or(at, |camera| camera * at);
             (clip.w > 1e-6).then(|| [clip.x / clip.w, clip.y / clip.w])
         };
         let Some(points) = path
@@ -264,6 +261,10 @@ pub(crate) fn drawn(
 
 fn place_of(p: &lumit_core::model::Placement) -> [[f32; 4]; 4] {
     let f = |v: (f64, f64, f64)| (v.0 as f32, v.1 as f32, v.2 as f32);
+    if let Some(h) = &p.warp {
+        let column = |c: usize| [h[0][c] as f32, h[1][c] as f32, 0.0, h[2][c] as f32];
+        return [column(0), column(1), [0.0, 0.0, 1.0, 0.0], column(2)];
+    }
     lumit_gpu::composite::place_matrix_3d(f(p.position), f(p.anchor), f(p.scale), f(p.rotation_deg))
 }
 

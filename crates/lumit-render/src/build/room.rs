@@ -16,16 +16,29 @@ fn effect_room(
     natural: (f32, f32),
     tex: (u32, u32),
 ) -> Option<[u32; 2]> {
-    let [a, c, ..] = raster[0];
-    let [b, d, ..] = raster[1];
-    let [tx, ty, ..] = raster[3];
+    let [a, c, _, g] = raster[0];
+    let [b, d, _, h] = raster[1];
+    let [tx, ty, _, k] = raster[3];
     let det = a * d - b * c;
     if !det.is_finite() || det.abs() < 1e-9 {
         return None;
     }
-    let back = |x: f32, y: f32| {
-        let (x, y) = (x - tx, y - ty);
-        ((d * x - b * y) / det, (a * y - c * x) / det)
+    let leans = (g, h) != (0.0, 0.0);
+    let whole = glam::Mat3::from_cols_array_2d(&[[a, c, g], [b, d, h], [tx, ty, k]]);
+    let whole = leans.then(|| whole.inverse());
+    let back = |x: f32, y: f32| match whole {
+        Some(whole) => {
+            let p = whole * glam::vec3(x, y, 1.0);
+            let far = |v: f32, art: f32| match p.z > 0.0 {
+                true => (v / p.z).clamp(-art, 2.0 * art),
+                false => 2.0 * art * v.signum(),
+            };
+            (far(p.x, natural.0), far(p.y, natural.1))
+        }
+        None => {
+            let (x, y) = (x - tx, y - ty);
+            ((d * x - b * y) / det, (a * y - c * x) / det)
+        }
     };
     let corners = [
         back(0.0, 0.0),

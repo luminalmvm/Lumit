@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' show Matrix4;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/camera_track_display_frb.dart'
     show trackFailureSentence;
+import 'package:lumit_flutter/panels/layer_fit.dart' show shownFrame;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart'
     show asOneUndoStep, trackPointPath, trackPointsIn, trackingPath;
 import 'package:lumit_flutter/panels/layer_link.dart' show withAncestors;
@@ -30,7 +31,23 @@ bool canFollowPoints(BridgeLayerEntry entry) => switch (entry.info.kind) {
       _ => true,
     };
 
+bool canPin(BridgeLayerEntry entry) => switch (entry.info.kind) {
+      BridgeLayerKind.footage ||
+      BridgeLayerKind.solid ||
+      BridgeLayerKind.precomp ||
+      BridgeLayerKind.text ||
+      BridgeLayerKind.shape ||
+      BridgeLayerKind.sequence =>
+        true,
+      _ => false,
+    };
+
+BridgeTrackedPoint? surfaceAmong(Iterable<BridgeTrackedPoint> points) =>
+    points.length == 1 && points.single.surface ? points.single : null;
+
 typedef Ways = ({bool position, bool rotation, bool scale});
+
+typedef CarriedPlace = ({Matrix4 place, bool whole});
 
 class PointTracking extends ChangeNotifier {
   PointTracking(this._ui, this._app) {
@@ -54,10 +71,17 @@ class PointTracking extends ChangeNotifier {
   final _marks = <UuidValue, (Object, List<BridgeTrackMark>)>{};
   final _lanes = <UuidValue, (Object, Map<UuidValue, BridgeTrackLane>)>{};
   final _pictures = <UuidValue, (Object, BridgeTrackPicture?)>{};
-  final _carried = <UuidValue, (Object, Matrix4?)>{};
+  final _carried = <UuidValue, (Object, CarriedPlace?)>{};
 
   bool get running => _running != null;
   LayerReference? get runningOn => _running;
+
+  bool get grid => _grid;
+  bool _grid = false;
+  set grid(bool on) {
+    _grid = on;
+    notifyListeners();
+  }
 
   LayerReference? get waiting => _waiting;
   set waiting(LayerReference? layer) {
@@ -77,19 +101,23 @@ class PointTracking extends ChangeNotifier {
     waiting = null;
   }
 
-  bool mayFollow(BridgeLayerEntry? entry, LayerReference tracked) =>
+  bool mayFollow(BridgeLayerEntry? entry, LayerReference tracked,
+          {bool pin = false}) =>
       entry != null &&
-      canFollowPoints(entry) &&
+      (pin ? canPin(entry) : canFollowPoints(entry)) &&
       !entry.info.switches.locked &&
       !withAncestors(_ui.model.layers, tracked.internallayerId)
           .contains(entry.layer.internallayerId);
 
-  BridgeLayerEntry? waitingFor(LayerReference tracked) {
+  BridgeLayerEntry? waitingFor(
+      LayerReference tracked, Iterable<BridgeTrackedPoint> points) {
+    final pin = surfaceAmong(points) != null;
+    if (!pin && points.any((p) => p.surface)) return null;
     final entry = switch (_waiting) {
       final to? => _ui.model.byId(to.internallayerId),
       null => null,
     };
-    return mayFollow(entry, tracked) ? entry : null;
+    return mayFollow(entry, tracked, pin: pin) ? entry : null;
   }
 
   LayerReference? get pickedOn {
@@ -176,17 +204,21 @@ class PointTracking extends ChangeNotifier {
     return read;
   }
 
-  Matrix4? carried(BridgeLayerEntry entry, int frame) {
+  CarriedPlace? carried(BridgeLayerEntry entry, int frame) {
     if (entry.info.follows == null) return null;
     final id = entry.layer.internallayerId;
     final key = (frame, _ui.model.heldRevision);
     final held = _carried[id];
     if (held != null && held.$1 == key) return held.$2;
-    Matrix4? read;
+    CarriedPlace? read;
     try {
-      if (entry.layer.carriedByPoints(frame: frame) case final m?) {
-        read = Matrix4(m[0], m[1], 0, 0, m[2], m[3], 0, 0, 0, 0, 1, 0, m[4],
-            m[5], 0, 1);
+      if (entry.layer.carriedByPoints(frame: frame) case final on?) {
+        final m = on.rows;
+        read = (
+          place: Matrix4(m[0], m[3], 0, m[6], m[1], m[4], 0, m[7], 0, 0, 1, 0,
+              m[2], m[5], 0, m[8]),
+          whole: on.whole,
+        );
       }
     } catch (_) {}
     _carried[id] = (key, read);
@@ -231,14 +263,15 @@ class PointTracking extends ChangeNotifier {
   Future<void> track(LayerReference layer, List<UuidValue> ids,
       [BridgeTrackWay way = BridgeTrackWay.both]) async {
     if (running || ids.isEmpty || _refused(layer)) return;
-    final to = _waiting;
-    final follower = waitingFor(layer)?.layer;
+    final on = [
+      for (final point in pointsOf(layer))
+        if (ids.contains(point.id)) point,
+    ];
+    final surface = surfaceAmong(on);
+    final waiting = waitingFor(layer, on);
+    final follower = waiting?.layer;
     final ways = waysFor(layer, ids);
-    if (_ui.tools.tool.group == ToolGroup.track) {
-      _ui.tools.select(ToolMode.select);
-      _waiting = to;
-    }
-    _waitingOn = layer;
+    putAway(layer);
     _ui.stopPlayback(restorePlayhead: false);
     _running = layer;
     _followed = ids;
@@ -256,6 +289,7 @@ class PointTracking extends ChangeNotifier {
             ? null
             : BridgeAttach(
                 layer: follower.internallayerId,
+                picture: surface == null ? null : _pictureOf(waiting!),
                 position: ways.position,
                 rotation: ways.rotation,
                 scale: ways.scale,
@@ -269,12 +303,21 @@ class PointTracking extends ChangeNotifier {
     if (started != BridgeTrackStart.started) {
       _running = null;
       if (follower != null && started == BridgeTrackStart.nothing) {
-        attach([follower], layer, ids);
+        follow([follower], layer, ids);
       }
       notifyListeners();
       return;
     }
     _timer = Timer.periodic(_poll, (_) => _read());
+  }
+
+  void putAway(LayerReference layer) {
+    final to = _waiting;
+    if (_ui.tools.tool.group == ToolGroup.track) {
+      _ui.tools.select(ToolMode.select);
+      _waiting = to;
+    }
+    _waitingOn = layer;
   }
 
   void stop() => _running?.stopTracking();
@@ -399,6 +442,52 @@ class PointTracking extends ChangeNotifier {
   bool delete(LayerReference layer, List<UuidValue> ids) => edit(layer, () =>
       layer.deleteTrackPoints(frame: _ui.playheadFrame.value, ids: ids));
 
+  BridgePinned _pictureOf(BridgeLayerEntry entry) {
+    final box = shownFrame(entry, _ui, _ui.selectedComp!);
+    return BridgePinned(
+      x: box.left,
+      y: box.top,
+      width: box.width,
+      height: box.height,
+      fill: entry.info.kind != BridgeLayerKind.text &&
+          entry.info.kind != BridgeLayerKind.shape,
+    );
+  }
+
+  void follow(List<LayerReference> layers, LayerReference tracked,
+      List<UuidValue> points) {
+    final surface = surfaceAmong(
+        pointsOf(tracked).where((point) => points.contains(point.id)));
+    surface == null
+        ? attach(layers, tracked, points)
+        : pin(layers, tracked, surface.id);
+  }
+
+  void pin(List<LayerReference> layers, LayerReference tracked,
+      UuidValue surface) {
+    final may = [
+      for (final layer in layers)
+        if (_ui.model.byId(layer.internallayerId) case final entry?
+            when mayFollow(entry, tracked, pin: true))
+          entry,
+    ];
+    if (may.isEmpty) {
+      if (layers.isNotEmpty) _refused(layers.first);
+      return;
+    }
+    edit(may.first.layer, () => asOneUndoStep(_app.project, () {
+          for (final entry in may) {
+            entry.layer.pinToSurface(
+              tracked: tracked.internallayerId,
+              surface: surface,
+              picture: _pictureOf(entry),
+              frame: _ui.playheadFrame.value,
+            );
+          }
+        }));
+    if (layers.contains(_waiting)) waiting = null;
+  }
+
   void attach(List<LayerReference> layers, LayerReference tracked,
       List<UuidValue> points) {
     final ways = waysFor(tracked, points);
@@ -441,9 +530,10 @@ class PointTracking extends ChangeNotifier {
         ));
   }
 
-  void startFor(LayerReference layer, LayerReference tracked) {
+  void startFor(LayerReference layer, LayerReference tracked,
+      [ToolMode tool = ToolMode.trackPoint]) {
     _ui.setSelection([tracked]);
-    _ui.tools.select(ToolMode.trackPoint);
+    _ui.tools.select(tool);
     waiting = layer;
   }
 

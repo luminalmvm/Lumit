@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../state/point_tracking.dart';
+import '../state/tools.dart';
 import '../widgets/layer_picker.dart';
 import 'layer_link.dart' show withAncestors;
 import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
@@ -69,7 +70,11 @@ List<MenuEntry> trackingEntries(LumitUiState ui, LayerReference layer) {
   final can = ids.isNotEmpty && !tracking.running;
   return [
     MenuEntry(l10n.trackAll, can ? () => tracking.track(layer, ids) : null),
-    MenuEntry(l10n.trackDeleteAll, can ? () => tracking.delete(layer, ids) : null),
+    MenuEntry(
+        tracking.pointsOf(layer).any((p) => p.surface)
+            ? l10n.trackingDeleteAll
+            : l10n.trackDeleteAll,
+        can ? () => tracking.delete(layer, ids) : null),
   ];
 }
 
@@ -102,7 +107,7 @@ List<LayerChoice> followChoices(LumitUiState ui, BridgeLayerEntry entry,
         label: tracked.length > 1 ? l10n.trackPointOn(name, e.info.name) : name,
         picked: on(e, points),
         apart: false,
-        onPicked: () => tracking.attach(
+        onPicked: () => tracking.follow(
             [for (final e in picked ?? [entry]) e.layer], e.layer, points),
       );
   final open = trackable
@@ -119,12 +124,23 @@ List<LayerChoice> followChoices(LumitUiState ui, BridgeLayerEntry entry,
         apart: true,
         onPicked: () => tracking.startFor(entry.layer, to.layer),
       ),
+    if (to != null && (picked?.length ?? 1) == 1 && canPin(entry))
+      (
+        label: l10n.trackSurfaceOnLayer(to.info.name),
+        picked: false,
+        apart: false,
+        onPicked: () => tracking.startFor(
+            entry.layer, to.layer, ToolMode.trackSurface),
+      ),
     for (final e in tracked) ...[
       for (final point in e.info.trackedPoints)
-        choice(e, point.name, [point.id]),
-      if (e.info.trackedPoints.length > 1)
-        choice(e, l10n.trackAllPoints,
-            [for (final point in e.info.trackedPoints) point.id]),
+        if (!point.surface || canPin(entry)) choice(e, point.name, [point.id]),
+      if ([
+        for (final point in e.info.trackedPoints)
+          if (!point.surface) point.id,
+      ]
+          case final points when points.length > 1)
+        choice(e, l10n.trackAllPoints, points),
     ],
   ];
 }
@@ -144,6 +160,31 @@ String? followLabel(BridgeLayerInfo info) => switch (info.follows) {
       final follows when follows.names.length == 1 => follows.names.single,
       final follows => l10n.trackFollowsPoints(follows.points.length),
     };
+
+Future<void> showPinMenu(
+  BuildContext context,
+  Offset at,
+  LumitUiState ui,
+  LayerReference tracked,
+  UuidValue surface,
+) {
+  final tracking = ui.pointTracking;
+  final on = {
+    for (final entry in tracking.followersOf(tracked, [surface]))
+      entry.layer.internallayerId,
+  };
+  return showMenuEntriesAt(context, at, [
+    for (final (i, entry) in ui.model.layers.indexed)
+      if (tracking.mayFollow(entry, tracked, pin: true))
+        MenuEntry(
+          numberedLayer(i + 1, entry.info.name),
+          () => on.contains(entry.layer.internallayerId)
+              ? tracking.detach(entry.layer)
+              : tracking.pin([entry.layer], tracked, surface),
+          checked: on.contains(entry.layer.internallayerId),
+        ),
+  ]);
+}
 
 Future<void> showAttachMenu(
   BuildContext context,

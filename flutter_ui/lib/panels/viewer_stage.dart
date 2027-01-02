@@ -32,6 +32,7 @@ import '../shell/settings_window_frb.dart'
     show SettingsPage, showSettingsWindowFrb;
 import '../shell/tool_bar_frb.dart';
 import '../state/motion_paths.dart' show motionPointAt;
+import '../state/point_tracking.dart' show CarriedPlace;
 import '../state/scene_layers.dart';
 import '../state/share.dart';
 import '../state/view_projection.dart' show flatView;
@@ -719,7 +720,6 @@ class ViewerStage extends StatelessWidget {
       final Vec3 rows =
           (read(tf.rotationX), read(tf.rotationY), read(tf.rotation));
       final outside = mul3(turnOf(turn), transpose3(rowsTurnOf(tf, rows)));
-      final m = parent?.storage;
       out.add(LayerBox(
         layer: entry.layer,
         id: id,
@@ -734,9 +734,7 @@ class ViewerStage extends StatelessWidget {
           origin: fitted.topLeft,
           viewScale:
               compSize.width == 0 ? 1.0 : fitted.width / compSize.width,
-          parent: m == null
-              ? null
-              : (a: m[0], b: m[1], c: m[4], d: m[5], e: m[12], f: m[13]),
+          parent: parent == null ? null : flattened(parent),
           depth: ViewerDepth(
             parent: parent,
             view: () => uiState.viewProjections.of(
@@ -1843,7 +1841,7 @@ ViewerLayerMap layerMapOf(
   BridgeCameraPose? Function(BridgeLayerEntry camera)? cameraPose,
   BridgeRational Function(LayerReference layer)? time,
   BridgeOrientTurn? Function(BridgeLayerEntry)? orientTurn,
-  Matrix4? Function(BridgeLayerEntry)? carried,
+  CarriedPlace? Function(BridgeLayerEntry)? carried,
 }) {
   final tf = transformOf(entry);
   double at(BridgeScalar s, BridgeTransformProp p) => read(s, entry.layer, p);
@@ -1854,7 +1852,6 @@ ViewerLayerMap layerMapOf(
       carried: carried);
   final turn = orientTurn?.call(entry);
   final size = turn?.size ?? 1;
-  final m = parent?.storage;
   return ViewerLayerMap.of(
     positionX: at(tf.positionX, BridgeTransformProp.positionX),
     positionY: at(tf.positionY, BridgeTransformProp.positionY),
@@ -1866,9 +1863,7 @@ ViewerLayerMap layerMapOf(
         at(tf.rotation, BridgeTransformProp.rotation) + (turn?.degrees ?? 0),
     origin: origin,
     viewScale: viewScale,
-    parent: m == null
-        ? null
-        : (a: m[0], b: m[1], c: m[4], d: m[5], e: m[12], f: m[13]),
+    parent: parent == null ? null : flattened(parent),
     depth: _seenInDepth(entry)
         ? ViewerDepth(
             view: view,
@@ -1981,7 +1976,7 @@ Matrix4? parentMatrix(
   BridgeCameraPose? Function(BridgeLayerEntry camera)? cameraPose,
   BridgeRational Function(LayerReference layer)? time,
   BridgeOrientTurn? Function(BridgeLayerEntry)? orientTurn,
-  Matrix4? Function(BridgeLayerEntry)? carried,
+  CarriedPlace? Function(BridgeLayerEntry)? carried,
 }) {
   Matrix4? world;
   var below = entry;
@@ -1990,7 +1985,8 @@ Matrix4? parentMatrix(
     final up = byId[id];
     if (up == null) break;
     if (carried?.call(below) case final ride?) {
-      world = world == null ? ride : ride.multiplied(world);
+      world = world == null ? ride.place : ride.place.multiplied(world);
+      if (ride.whole) return world;
     }
     below = up;
     final eye = up.info.kind == BridgeLayerKind.camera ||

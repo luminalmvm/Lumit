@@ -28,6 +28,7 @@ import 'graph_maths.dart' show rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'picture_crop.dart';
 import 'transform_rows_frb.dart' show writeTransforms;
+import 'viewer_artwork.dart' show clipPlacementMap;
 import 'viewer_layer_map.dart';
 import 'viewer_stage.dart' show layerMapOf, mapMoved, parentMatrix, readInComp, wordsMoved;
 import 'package:lumit_flutter/state/group_clock.dart';
@@ -44,6 +45,7 @@ bool canFit(BridgeLayerEntry entry) {
         BridgeLayerKind.nullLayer,
         ...sceneKinds,
       }.contains(entry.info.kind) &&
+      !(entry.info.follows?.pinned ?? false) &&
       ![tf.scaleX, tf.scaleY, tf.positionX, tf.positionY]
           .any((s) => s is BridgeScalar_Expression);
 }
@@ -60,6 +62,51 @@ bool canFit(BridgeLayerEntry entry) {
       art: paths.artOf(entry));
   final (dx, dy) = paths.shiftOf(entry.layer.internallayerId);
   return (size: size, shift: Offset(dx, dy) + wordsMoved(ui, entry, frame));
+}
+
+Rect _frameOf(
+    BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
+  final caption = ui.captionTracks.owns(entry.layer.internalcompId.toString())
+      ? captionGeometry(entry.info.textSource, entry.info.textSource?.text ?? '') : null;
+  final bounds = caption?.raster ?? pictureBox(entry, ui, comp).size;
+  return transformCropRect(entry, bounds, () => ui.timeOn(entry.layer, comp),
+          ui.model.heldRevision) ??
+      caption?.paragraph ??
+      Offset.zero & bounds;
+}
+
+Rect shownFrame(
+    BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
+  final whole =
+      _frameOf(entry, ui, comp).shift(pictureBox(entry, ui, comp).shift);
+  if (entry.info.kind != BridgeLayerKind.sequence) return whole;
+  final (frame, time) = (ui.frameOn(entry.layer), ui.timeOn(entry.layer, comp));
+  final clip = entry.info.clips
+      .where((c) => frame >= c.startFrame && frame < c.endFrame)
+      .firstOrNull;
+  if (clip == null || clip.sourceIsAdjustment) return whole;
+  final content = clip.placementTransform;
+  final (width, height) = content == null
+      ? entry.layer.clipPictureSize(clip: clip.id)
+      : (content.width, content.height);
+  final size = Size(width, height);
+  final revision = ui.model.heldRevision;
+  var shown = transformCropRect(entry, size, () => time, revision, clip: clip) ??
+      Offset.zero & size;
+  if (content != null) {
+    final map = clipPlacementMap(content, content.transform, time);
+    final corners = [
+      map.toScreen(shown.left, shown.top),
+      map.toScreen(shown.right, shown.top),
+      map.toScreen(shown.right, shown.bottom),
+      map.toScreen(shown.left, shown.bottom),
+    ];
+    shown = corners.fold(Rect.fromPoints(corners.first, corners.first),
+        (box, at) => box.expandToInclude(Rect.fromPoints(at, at)));
+  }
+  final cut = transformCropRect(
+      entry, pictureBox(entry, ui, comp).size, () => time, revision);
+  return cut == null || !cut.overlaps(shown) ? shown : cut.intersect(shown);
 }
 
 ViewerLayerMap mapInComp(
@@ -108,8 +155,7 @@ void _fit(
   final parent = parentMatrix(entry, byId, (e) => e.info.transform, read,
           time: at,
           orientTurn: turnOf,
-          carried: (e) => ui.pointTracking.carried(e, frame))
-      ?.storage;
+          carried: (e) => ui.pointTracking.carried(e, frame));
   final tf = entry.info.transform;
   double value(BridgeScalar s, BridgeTransformProp p) =>
       read(s, entry.layer, p);
@@ -134,24 +180,11 @@ void _fit(
         (turnOf(entry)?.degrees ?? 0),
     origin: Offset.zero,
     viewScale: 1,
-    parent: parent == null
-        ? null
-        : (
-            a: parent[0],
-            b: parent[1],
-            c: parent[4],
-            d: parent[5],
-            e: parent[12],
-            f: parent[13],
-          ),
+    parent: parent == null ? null : flattened(parent),
   );
   final size = comp.getSize();
-  final caption = ui.captionTracks.owns(entry.layer.internalcompId.toString())
-      ? captionGeometry(entry.info.textSource, entry.info.textSource?.text ?? '') : null;
-  final bounds = caption?.raster ?? pictureBox(entry, ui, comp).size;
   final clocked = onClock(comp,entry.layer);
-  final r = transformCropRect(entry, bounds, () => at(entry.layer), revision) ?? caption?.paragraph ??
-      Offset.zero & bounds;
+  final r = _frameOf(entry, ui, comp);
   if (r.isEmpty) return;
   final corners = [
     map.toScreen(r.left, r.top),

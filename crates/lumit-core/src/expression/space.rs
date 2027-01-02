@@ -90,6 +90,12 @@ pub(crate) fn space(
     let mut world = crate::orient::placed_in(comp, layer, t, read, solves).place();
     let mut cost = 1u32;
     for (parent, child) in crate::tracking::links(comp, layer) {
+        if let Some(pin) =
+            crate::tracking::surface::pin(comp, parent, child, at(parent), read, solves)
+        {
+            world = world.within(&pin.place());
+            break;
+        }
         let carried = crate::tracking::carriers(comp, parent, child, at(parent), read);
         for on in carried.collect::<Vec<_>>().iter().rev() {
             world = world.within(&on.place());
@@ -197,6 +203,9 @@ impl Space {
 
     /// The flat part of the placement, the one the 2D draw uses, undone.
     fn flat_to_layer(&self, p: P3) -> Option<P3> {
+        if self.world.lean != camera::UPRIGHT {
+            return Some(self.world.invert()?.point((p.0, p.1, 0.0)));
+        }
         let (m, t) = (&self.world.m, self.world.t);
         let det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
         if !det.is_finite() || det.abs() < 1e-12 {

@@ -33,7 +33,12 @@ impl Pen {
         }
         let read = model::context_reader(context, context.comp_time);
         let own = model::placement(layer, context.comp_time, &read).place();
-        let parents = model::parent_placement::placements_on_clocks(comp, layer, t, context, None);
+        let pinned = crate::tracking::links(comp, layer);
+        let pinned = pinned.iter().any(|(_, child)| child.pin_fit().is_some());
+        let store = crate::track::solve_store().filter(|_| pinned);
+        let solves = store.map(|store| (&context.document, store));
+        let parents =
+            model::parent_placement::placements_on_clocks(comp, layer, t, context, solves);
         let whole = parents
             .into_iter()
             .rev()

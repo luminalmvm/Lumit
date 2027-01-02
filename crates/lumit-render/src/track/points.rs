@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use lumit_core::tracking::surface::over;
 use lumit_core::tracking::{Mark, Path, Seen, Stretch};
-use lumit_track::geom::Mat3;
-use lumit_track::patch::{joined, upright, Follower, Frame, Step};
+use lumit_track::geom::{mul3, project, Mat3};
+use lumit_track::patch::{joined, upright, Follower, Frame, Shape, Step, CORNERS};
 use lumit_track::FramePlane;
 use rayon::prelude::*;
 use uuid::Uuid;
@@ -136,6 +137,10 @@ fn runs(asked: &[Ask]) -> Vec<Run<'_>> {
 }
 
 fn warp(mark: &Mark, half: f64) -> Mat3 {
+    if let Some(over) = mark.quad.as_ref().and_then(over) {
+        let whole = mul3(&over, &[[0.5, 0.0, 0.5], [0.0, 0.5, 0.5], [0.0, 0.0, 1.0]]);
+        return whole.map(|row| row.map(|v| v / whole[2][2]));
+    }
     let (sin, cos) = mark.turn.to_radians().sin_cos();
     let mut out = upright(mark.at, half * mark.size);
     let size = out[0][0];
@@ -150,15 +155,34 @@ fn mark(warp: &Mat3, half: f64, last: f64) -> Mark {
         at: [warp[0][2], warp[1][2]],
         turn: turn + 360.0 * ((last - turn) / 360.0).round(),
         size: warp[0][0].hypot(warp[1][0]) / half,
+        quad: None,
     }
 }
 
-fn seen(step: &Step, half: f64, last: f64) -> Seen {
+impl Ask {
+    fn shape(&self) -> Shape {
+        match self.path.iter().next() {
+            Some((_, seen)) if seen.mark.quad.is_some() => Shape::Surface,
+            _ => Shape::Point,
+        }
+    }
+}
+
+fn seen(step: &Step, ask: &Ask, last: f64) -> Seen {
+    let corner = |k: usize| project(&step.warp, CORNERS[k]);
+    let quad = match (ask.shape(), [corner(0), corner(1), corner(2), corner(3)]) {
+        (Shape::Surface, [Some(a), Some(b), Some(c), Some(d)]) => Some([a, b, c, d]),
+        _ => None,
+    };
+    let mark = match quad {
+        Some(quad) => Mark::on(quad, ask.half, last),
+        None => mark(&step.warp, ask.half, last),
+    };
     Seen {
         score: step.score.clamp(0.0, 1.0),
         hidden: step.hidden,
         key: false,
-        ..Seen::key(mark(&step.warp, half, last))
+        ..Seen::key(mark)
     }
 }
 
@@ -266,7 +290,7 @@ fn followed(
                     let found = live.found.entry(run.ask.id).or_default();
                     let beside = n - if *forwards { 1 } else { -1 };
                     let turned = found.get(&beside).map_or(0.0, |s: &Seen| s.mark.turn);
-                    found.insert(n, seen(&step, run.ask.half, turned));
+                    found.insert(n, seen(&step, run.ask, turned));
                 }
             }
             before = now;
@@ -302,7 +326,7 @@ fn one(
         };
         let look_at = warp(&placed.mark, half);
         let reach = ask.reach;
-        run.follower = Some(Follower::new(look, &look_at, reach, from));
+        run.follower = Some(Follower::new(look, &look_at, ask.shape(), reach, from));
         return;
     }
     let Some(follower) = &mut run.follower else {
@@ -336,7 +360,7 @@ fn settled(all: &[Run<'_>]) -> Found {
         let mut turned = run.ask.path.get(run.from).map_or(0.0, |s| s.mark.turn);
         for (k, step) in steps.iter().enumerate() {
             let n = run.from + way * k as i64;
-            let made = seen(step, run.ask.half, turned);
+            let made = seen(step, run.ask, turned);
             turned = made.mark.turn;
             if run.ask.path.get(n).is_none_or(|s| !s.key) {
                 found.insert(n, made);

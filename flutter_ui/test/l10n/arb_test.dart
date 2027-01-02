@@ -84,6 +84,9 @@ const _bannedWordIsAnotherSense = {
   'trackAndAttach',
   'trackAll',
   'trackOnLayer',
+  'toolTrackSurface',
+  'trackAndPin',
+  'trackSurfaceOnLayer',
 };
 
 Map<String, dynamic> _arb() =>

@@ -491,8 +491,13 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     final to = _pointer;
     final selected = _selected;
     if (from == null || to == null || selected.isEmpty) return const [];
-    _swept = sweptAbout(selected.first.anchorScreen,
-        from: from, to: to, last: _swept);
+    final map = selected.first.map;
+    final leans = map.leans && !map.projected;
+    _swept = sweptAbout(leans ? Offset.zero : selected.first.anchorScreen,
+        from: leans ? map.onPlane(from) : from,
+        to: leans ? map.onPlane(to) : to,
+        last: _swept);
+    final turned = leans && map.mirrored ? -_swept : _swept;
     final uniform = HardwareKeyboard.instance.isShiftPressed;
     final out = <(LayerBox, double)>[];
     for (final box in selected) {
@@ -501,7 +506,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       out.add((
         box,
         rotationForDrag(
-            swept: box.map.mirrored ? -_swept : _swept,
+            swept: box.map.mirrored ? -turned : turned,
             current: start,
             uniform: uniform)
       ));

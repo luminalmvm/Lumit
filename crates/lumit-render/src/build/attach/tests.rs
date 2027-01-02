@@ -10,10 +10,11 @@ use lumit_core::orient::Orient;
 use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
 use lumit_core::sequence::{Clip, ClipSource};
 use lumit_core::time::Rational;
+use lumit_core::tracking::surface::Picture;
 use lumit_core::tracking::{source_at, span, Follow, Mark, Seen, TrackPoint};
 use uuid::Uuid;
 
-use super::{attach_ops, follow_from, parent_ops, without_points};
+use super::{attach_ops, follow_from, parent_ops, pin_ops, without_points};
 use crate::placement::world_placement;
 
 fn point(path: impl Fn(f64) -> Mark) -> TrackPoint {
@@ -88,7 +89,7 @@ fn on_comp(doc: &Arc<Document>, comp: Uuid, layer: Uuid, t: f64, at: [f32; 2]) -
     });
     let m = glam::Mat4::from_cols_array_2d(&world_placement(c, l, t, context));
     let p = m * glam::vec4(at[0], at[1], 0.0, 1.0);
-    [p.x, p.y]
+    [p.x / p.w, p.y / p.w]
 }
 
 fn with(doc: &Arc<Document>, ops: Vec<Op>) -> Arc<Document> {
@@ -422,4 +423,220 @@ fn a_layer_stays_on_its_point_through_cuts_and_a_resized_clip() {
         let point = on_comp(&held, comp, lake, t, layer.map(|v| v as f32));
         near(on_comp(&held, comp, title, t, [0.0, 0.0]), point);
     }
+}
+
+#[test]
+fn a_pinned_layer_fills_its_surface_and_stays_there_when_it_is_let_go() {
+    let quad = |n: f64| {
+        let far = 3.0 * n;
+        [
+            [120.0 + far, 60.0],
+            [300.0 + far, 90.0 - 0.5 * n],
+            [280.0 + 1.2 * far, 210.0 + n],
+            [110.0 + far, 240.0],
+        ]
+    };
+    let wall = point(|n| Mark::on(quad(n), 80.0, 0.0));
+    let (flat, comp, lake, title) = shot(vec![wall.clone()]);
+    let (then, later) = (10.0 / 30.0, 25.0 / 30.0);
+    let rect = [-20.0, 10.0, 160.0, 90.0];
+    let corner = |u: f32, v: f32| [-20.0 + 160.0 * u, 10.0 + 90.0 * v];
+    let four = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(u, v)| corner(u, v));
+
+    let mut deep = (*flat).clone();
+    for layer in &mut deep.comp_mut(comp).unwrap().layers {
+        layer.switches.three_d = layer.id != lake || layer.tracking.points.len() == 1;
+        if layer.id == lake {
+            layer.transform.position_z = Property::fixed(300.0);
+            layer.transform.rotation_y = Property::fixed(25.0);
+        }
+        if layer.id == title {
+            layer.transform.rotation_x = Property::fixed(40.0);
+        }
+    }
+    for doc in [flat, Arc::new(deep)] {
+        let c = doc.comp(comp).unwrap();
+        let three_d = c.layers.iter().any(|l| l.id == lake && l.switches.three_d);
+        let seen = |doc: &Arc<Document>, t: f64| {
+            quad(t * 30.0).map(|[x, y]| {
+                let c = doc.comp(comp).unwrap();
+                let l = c.layers.iter().find(|l| l.id == lake).unwrap();
+                let context = lumit_core::model::comp_context(doc, c, t);
+                let m = glam::Mat4::from_cols_array_2d(&world_placement(c, l, t, context));
+                let p = m * glam::vec4(x as f32, y as f32, 0.0, 1.0);
+                if !three_d {
+                    return [p.x, p.y];
+                }
+                let (w, h) = (f64::from(c.width), f64::from(c.height));
+                let pose = lumit_core::camera::default_pose(w, h);
+                let at = (f64::from(p.x), f64::from(p.y), f64::from(p.z));
+                let ((x, y), ahead) = lumit_core::camera::project(&pose, w, h, at);
+                assert!(ahead);
+                [x as f32, y as f32]
+            })
+        };
+        let picture = Picture { rect, fill: true };
+        let ops = pin_ops(&doc, (comp, title), (lake, wall.id), picture, then).unwrap();
+        let held = with(&doc, ops);
+        let now = |doc: &Arc<Document>, t| four.map(|c| on_comp(doc, comp, title, t, c));
+        for t in [0.0, then, later] {
+            for (a, b) in now(&held, t).into_iter().zip(seen(&held, t)) {
+                near(a, b);
+            }
+        }
+
+        let middle = |doc: &Arc<Document>| on_comp(doc, comp, title, later, corner(0.5, 0.5));
+        let wide = |doc: &Arc<Document>| {
+            let (a, b) = (corner(0.45, 0.5), corner(0.55, 0.5));
+            let (a, b) = (
+                on_comp(doc, comp, title, later, a),
+                on_comp(doc, comp, title, later, b),
+            );
+            (b[0] - a[0], b[1] - a[1])
+        };
+        for ops in [
+            parent_ops(&held, comp, title, None, later),
+            without_points(&held, (comp, lake), &[wall.id], later),
+        ] {
+            let freed = with(&held, ops);
+            near(middle(&held), middle(&freed));
+            let (a, b) = (wide(&held), wide(&freed));
+            assert!(
+                (a.0 - b.0).hypot(a.1 - b.1) < 0.01 * a.0.hypot(a.1),
+                "{a:?} {b:?}"
+            );
+            let c = freed.comp(comp).unwrap();
+            let row = c.layers.iter().find(|l| l.id == title).unwrap();
+            assert!(row.parent.is_none() && row.tracking.is_empty() && !row.switches.three_d);
+        }
+    }
+}
+
+fn on_a_wall(turn: f64) -> (Arc<Document>, Uuid, Uuid, Uuid) {
+    let quad = [[20.0, 30.0], [380.0, 30.0], [380.0, 260.0], [20.0, 260.0]];
+    let wall = point(|_| Mark::on(quad, 120.0, 0.0));
+    let (doc, comp, lake, title) = shot(vec![wall.clone()]);
+    let mut doc = (*doc).clone();
+    let layers = &mut doc.comp_mut(comp).unwrap().layers;
+    let row = layers.iter_mut().find(|l| l.id == lake).unwrap();
+    (row.parent, row.switches.three_d) = (None, true);
+    row.transform.rotation_y = Property::fixed(turn);
+    let doc = Arc::new(doc);
+    let rect = [0.0, 0.0, 100.0, 50.0];
+    let picture = Picture { rect, fill: true };
+    let ops = pin_ops(&doc, (comp, title), (lake, wall.id), picture, 0.0).unwrap();
+    (with(&doc, ops), comp, lake, title)
+}
+
+fn changed(doc: &Arc<Document>, comp: Uuid, to: impl FnOnce(&mut Composition)) -> Arc<Document> {
+    let mut doc = (**doc).clone();
+    to(doc.comp_mut(comp).unwrap());
+    Arc::new(doc)
+}
+
+fn row(comp: &mut Composition, id: Uuid) -> &mut Layer {
+    comp.layers.iter_mut().find(|l| l.id == id).unwrap()
+}
+
+fn whole(doc: &Arc<Document>, comp: Uuid, layer: Uuid, t: f64) -> glam::Mat4 {
+    let c = doc.comp(comp).unwrap();
+    let l = c.layers.iter().find(|l| l.id == layer).unwrap();
+    let context = lumit_core::model::comp_context(doc, c, t);
+    glam::Mat4::from_cols_array_2d(&world_placement(c, l, t, context))
+}
+
+#[test]
+fn a_pinned_layer_stays_on_a_wall_that_runs_past_the_camera() {
+    let (held, comp, lake, title) = on_a_wall(10.0);
+    let c = held.comp(comp).unwrap();
+    let (w, h) = (f64::from(c.width), f64::from(c.height));
+    let pose = lumit_core::camera::default_pose(w, h);
+    let past = changed(&held, comp, |c| {
+        let wall = row(c, lake);
+        wall.transform.rotation_y = Property::fixed(85.0);
+        wall.transform.position_z = Property::fixed(pose.position.2 + 200.0);
+    });
+    let (wall, sign) = (
+        whole(&past, comp, lake, 0.0),
+        whole(&past, comp, title, 0.0),
+    );
+    let mut ahead = 0;
+    for (u, v) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+        let p = wall * glam::vec4(20.0 + 360.0 * u, 30.0 + 230.0 * v, 0.0, 1.0);
+        let at = (f64::from(p.x), f64::from(p.y), f64::from(p.z));
+        let ((x, y), front) = lumit_core::camera::project(&pose, w, h, at);
+        let q = sign * glam::vec4(100.0 * u, 50.0 * v, 0.0, 1.0);
+        assert_eq!(q.w > 0.0, front, "{q:?}");
+        if front {
+            ahead += 1;
+            let off = f64::from(q.x / q.w - x as f32).hypot(f64::from(q.y / q.w - y as f32));
+            assert!(off < 1e-3 * x.hypot(y), "{q:?} is not {x} {y}");
+        }
+    }
+    assert_eq!(ahead, 2);
+}
+
+#[test]
+fn a_pinned_layer_in_3d_follows_the_middle_of_its_surface() {
+    let (held, comp, lake, title) = on_a_wall(10.0);
+    let deep = changed(&held, comp, |c| row(c, title).switches.three_d = true);
+    let loose = changed(&deep, comp, |c| {
+        row(c, title).tracking.follows.as_mut().unwrap().fit = None;
+    });
+    let at = |doc| whole(doc, comp, title, 0.5);
+    assert_eq!(at(&deep), at(&loose));
+    assert!(at(&deep) != at(&held) && at(&deep).row(3) == glam::Vec4::W);
+
+    let still = lumit_core::ops::reshape::children_moved_back;
+    let moves = |doc: &Arc<Document>| still(doc.comp(comp).unwrap(), lake, (5.0, 5.0)).len();
+    assert_eq!((moves(&held), moves(&deep)), (0, 2));
+}
+
+#[test]
+fn a_collapsed_comp_keeps_its_own_picture_when_a_layer_is_pinned_in_3d() {
+    use lumit_core::model::{collapse_state, CollapseState};
+    let (held, comp, lake, _) = on_a_wall(10.0);
+    let flat = changed(&held, comp, |c| row(c, lake).switches.three_d = false);
+    for (doc, wanted) in [(held, CollapseState::Forced), (flat, CollapseState::Active)] {
+        let c = doc.comp(comp).unwrap();
+        let kind = LayerKind::Precomp { comp };
+        let mut nest = base_layer("nest".into(), kind, c.duration.0, Default::default());
+        nest.switches.collapse = true;
+        assert_eq!(collapse_state(&doc, c, &nest, 0.0), wanted);
+    }
+}
+
+#[test]
+fn a_pinned_layer_keeps_the_frames_own_camera_while_the_shutter_is_open() {
+    use lumit_core::expression::OnLayer;
+    let (held, comp, _, title) = on_a_wall(10.0);
+    let cut = 1.0;
+    let two = changed(&held, comp, |c| {
+        for (x, from, to) in [(700.0, cut, 9.0), (1100.0, 0.0, cut)] {
+            let kind = LayerKind::Camera {
+                zoom: Property::fixed(1000.0),
+                solve_link: None,
+                correction_base: None,
+                options: Box::new(CameraOptions::fresh(1000.0, (x, 540.0, 0.0))),
+            };
+            let long = c.duration.0;
+            let mut eye = base_layer("eye".into(), kind, long, Default::default());
+            let at = |s: f64| lumit_core::time::CompTime(Rational::new(s as i64, 1).unwrap());
+            (eye.in_point, eye.out_point) = (at(from), at(to));
+            eye.transform.position_x = Property::fixed(x);
+            eye.transform.position_y = Property::fixed(540.0);
+            eye.transform.position_z = Property::fixed(-1000.0);
+            c.layers.insert(0, eye);
+        }
+    });
+    let c = two.comp(comp).unwrap();
+    let open = cut - 0.25 / 30.0;
+    let alone = whole(&two, comp, title, open);
+    let _on = OnLayer::at(lumit_core::model::comp_context(&two, c, cut), cut);
+    let (held, after) = (
+        whole(&two, comp, title, open),
+        whole(&two, comp, title, cut),
+    );
+    assert!(held == after && held != alone);
+    assert_eq!(whole(&two, comp, title, 0.5), alone);
 }

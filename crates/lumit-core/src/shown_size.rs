@@ -95,8 +95,27 @@ impl<'a> ShownSize<'a> {
         scale
     }
 
+    fn pinned_scale(&self, layer: &Layer) -> Option<f64> {
+        layer.pin_fit()?;
+        let scale = self.parents_scale(layer);
+        let layers = self.layers.get()?;
+        let mut parent = layers.get(&layer.parent?);
+        for _ in 0..layers.len() {
+            let Some(on) = parent else {
+                return Some(scale);
+            };
+            most(&on.transform.scale_x).zip(most(&on.transform.scale_y))?;
+            if on.is_3d() {
+                return None;
+            }
+            parent = on.parent.and_then(|id| layers.get(&id));
+        }
+        None
+    }
+
     fn largest_scale(&self, layer: &Layer, placed: f64) -> Option<f32> {
-        if layer.parent.is_some()
+        let pinned = self.pinned_scale(layer);
+        if (layer.parent.is_some() && pinned.is_none())
             || layer.is_3d()
             || layer.adjustment
             || !layer.masks.is_empty()
@@ -110,7 +129,8 @@ impl<'a> ShownSize<'a> {
         }
         let x = most(&layer.transform.scale_x)?;
         let y = most(&layer.transform.scale_y)?;
-        let scale = step(x.max(y) / 100.0 * placed * HEADROOM)?;
+        let on = pinned.unwrap_or(1.0);
+        let scale = step(x.max(y) / 100.0 * placed * on * HEADROOM)?;
         let own_size = self.own_size.get_or_init(|| {
             let mut layers = collapsed(self.doc);
             layers.extend(stamped(self.doc));
@@ -274,6 +294,45 @@ mod tests {
         let mut worn = made(400.0, 400.0);
         worn.effects = vec![crate::fx::builtins::instantiate("blur").unwrap()];
         assert_eq!(ask(&worn, false), Some(4.0), "whatever it wears");
+
+        use crate::tracking::{surface, Follow, Mark, Seen, TrackPoint};
+        for (wide, smaller, enlarged) in [(20.0, step(0.22), None), (200.0, None, Some(2.0))] {
+            let quad = [[0.0, 0.0], [wide, 0.0], [wide, wide], [0.0, wide]];
+            let mut wall = made(100.0, 100.0);
+            let mark = Mark::on(quad, 10.0, 0.0);
+            let mut point = TrackPoint {
+                id: Uuid::now_v7(),
+                name: String::new(),
+                colour: 0,
+                half: 10.0,
+                reach: 10.0,
+                source: item,
+                fps: 25.0,
+                frames: 1,
+                path: Default::default(),
+                extra: Default::default(),
+            };
+            point.path.set(0, Seen::key(mark));
+            let mut sign = made(50.0, 50.0);
+            sign.parent = Some(wall.id);
+            let mut follow = Follow::on(vec![point.id], [true; 3]);
+            let none = (0.0, 0.0, 0.0);
+            let own = crate::camera::place(none, none, (50.0, 50.0, 100.0), none);
+            let picture = surface::Picture {
+                rect: [0.0, 0.0, 100.0, 100.0],
+                fill: true,
+            };
+            (follow.was, follow.fit) = (vec![mark], surface::fit(&own, picture, &quad));
+            (sign.tracking.follows, wall.tracking.points) = (Some(follow), vec![point]);
+            let mut doc = doc.clone();
+            doc.comp_mut(comp).unwrap().layers.push(wall.clone());
+            let ask = |doc: &Document, smaller| ShownSize::new(doc).scale(&sign, item, smaller);
+            assert_eq!(ask(&doc, false), enlarged, "a surface {wide} wide");
+            assert_eq!(ask(&doc, true), enlarged.or(smaller));
+            let layers = &mut doc.comp_mut(comp).unwrap().layers;
+            layers.last_mut().unwrap().switches.three_d = true;
+            assert_eq!(ask(&doc, true), enlarged, "a camera may come closer");
+        }
     }
 
     #[test]

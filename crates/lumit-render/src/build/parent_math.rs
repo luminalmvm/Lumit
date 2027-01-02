@@ -181,7 +181,7 @@ pub(super) fn reparented_eye(
         if spun.is_some() {
             let (p, off) = (eye.position, spin.vector(eye.position));
             let t = (p.0 - off.0, p.1 - off.1, p.2 - off.2);
-            eye = lumit_core::camera::Place { m: spin.m, t }.carry(eye);
+            eye = lumit_core::camera::Place { t, ..spin }.carry(eye);
         }
         let eye = carry.carry(eye);
         let poi = eye.point_of_interest.unwrap_or_default();

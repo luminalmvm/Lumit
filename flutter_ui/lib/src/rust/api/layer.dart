@@ -3340,6 +3340,20 @@ class LayerReference {
           half: half,
           reach: reach);
 
+  UuidValue addTrackSurface(
+          {required int frame,
+          required String name,
+          required int colour,
+          required List<(double, double)> corners,
+          required double reach}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAddTrackSurface(
+          that: this,
+          frame: frame,
+          name: name,
+          colour: colour,
+          corners: corners,
+          reach: reach);
+
   void adoptTransformCrop(
           {UuidValue? clip, required BridgeEffectInstance crop}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceAdoptTransformCrop(
@@ -3567,7 +3581,7 @@ class LayerReference {
         that: this,
       );
 
-  F64Array6? carriedByPoints({required int frame}) => BridgeLib.instance.api
+  BridgeCarried? carriedByPoints({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceCarriedByPoints(that: this, frame: frame);
 
   void changeCues({required List<BridgeCueChange> changes}) =>
@@ -3697,6 +3711,10 @@ class LayerReference {
   Future<bool> clipHasPicture({required UuidValue clip}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceClipHasPicture(that: this, clip: clip);
+
+  (double, double) clipPictureSize({required UuidValue clip}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceClipPictureSize(that: this, clip: clip);
 
   UuidValue clipRotoFirstStroke(
           {required UuidValue clip,
@@ -4765,6 +4783,13 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceMoveTrackPoints(
           that: this, frame: frame, moves: moves);
 
+  void moveTrackSurface(
+          {required int frame,
+          required UuidValue id,
+          required List<(double, double)> corners}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceMoveTrackSurface(
+          that: this, frame: frame, id: id, corners: corners);
+
   /// The frame to open this layer's nested composition on, entering it from
   /// `outer_frame` on this comp's ruler.
   ///
@@ -4932,6 +4957,18 @@ class LayerReference {
   /// a row that runs past its media.
   void pasteSequenceShape({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteSequenceShape(that: this, text: text);
+
+  void pinToSurface(
+          {required UuidValue tracked,
+          required UuidValue surface,
+          required BridgePinned picture,
+          required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePinToSurface(
+          that: this,
+          tracked: tracked,
+          surface: surface,
+          picture: picture,
+          frame: frame);
 
   List<BridgePrecompCamera> precompCameras() =>
       BridgeLib.instance.api.crateApiLayerLayerReferencePrecompCameras(

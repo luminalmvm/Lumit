@@ -105,3 +105,60 @@ fn a_point_is_followed_both_ways_and_only_between_keys_once_it_is_moved() {
     assert!(off(&seen(22), 22, 4.0 * 7.0 / 15.0) < 0.4, "{:?}", seen(22));
     assert!(seen(15).key && seen(30).key && !seen(22).key);
 }
+
+#[test]
+fn a_surface_keeps_its_four_corners_and_a_moved_one_pulls_only_up_to_the_next_key() {
+    let span = (0, FRAMES - 1);
+    let on = |n: i64, by: f64| {
+        let [x, y] = truth(n);
+        [
+            [-22.0, -20.0],
+            [22.0, -20.0],
+            [22.0 + by, 20.0],
+            [-22.0, 20.0],
+        ]
+        .map(|c: [f64; 2]| [x + c[0], y + c[1]])
+    };
+    let mut path = Path::default();
+    path.place(15, Mark::on(on(15, 0.0), 21.0, 0.0));
+    let mut wall = TrackPoint {
+        id: Uuid::now_v7(),
+        name: "kiriko".into(),
+        colour: 0,
+        half: 21.0,
+        reach: 20.0,
+        source: Uuid::nil(),
+        fps: 24.0,
+        frames: FRAMES,
+        path,
+        extra: Default::default(),
+    };
+    let off = |seen: &Seen, n: i64, by: f64| {
+        let quad = seen.mark.quad.unwrap();
+        let each = quad.iter().zip(on(n, by));
+        each.map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]))
+            .fold(0.0, f64::max)
+    };
+    let whole = wall.all(span);
+    track(&mut wall, whole);
+    for (n, seen) in wall.path.iter() {
+        let lost = UNREADABLE.contains(&n);
+        let most = if lost { 1.5 } else { 0.5 };
+        assert!(
+            seen.hidden == lost && off(seen, n, 0.0) < most,
+            "{n}: {} {seen:?}",
+            off(seen, n, 0.0)
+        );
+    }
+
+    wall.path.place(30, Mark::on(on(30, 6.0), 21.0, 0.0));
+    let again = wall.all(span);
+    track(&mut wall, again);
+    let seen = |n: i64| *wall.path.get(n).unwrap();
+    assert!(off(&seen(5), 5, 0.0) < 0.5 && off(&seen(38), 38, 6.0) < 0.5);
+    assert!(
+        off(&seen(22), 22, 6.0 * 7.0 / 15.0) < 0.6,
+        "{}",
+        off(&seen(22), 22, 2.8)
+    );
+}

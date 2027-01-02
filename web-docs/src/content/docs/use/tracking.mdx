@@ -7,15 +7,17 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Lumit tracks in three ways. A [point](#points) follows **one spot** in the picture, and other
-layers follow the point. [3D camera track](/effects/utility/3d-camera-track/) works out **where
+Lumit tracks in four ways. A [point](#points) follows **one spot** in the picture, and other
+layers follow the point. A [surface](#surfaces) follows **one flat thing** by its four corners,
+and a layer pinned to it leans with it. [3D camera track](/effects/utility/3d-camera-track/) works out **where
 the camera was**, and returns a Camera layer that moves the way the real one did.
 [Planar track](/effects/utility/planar-track/) calculates **the movement of a surface, or of
 one or two points**, and hands you a [Corner pin](/effects/distortion/corner-pin/) keyed to
 it or keyframes on another layer's transform.
 
-A point is placed with a tool and belongs to its layer. The other two are effects, applied to
-the layer or the clip holding the shot. All three keep working while you carry on editing.
+Points and surfaces are placed with a tool and belong to their layer. The other two are effects,
+applied to the layer or the clip holding the shot. All four keep working while you carry on
+editing.
 
 One analysis runs at a time. **Analyse** or **Track** pressed while another is running is
 refused.
@@ -99,12 +101,53 @@ point's row, or onto the point in the Viewer.
 
 ### Points in the Timeline
 
-A layer with points has a **Tracking** heading, with a row for each. A row gives the point's
-position on the current frame and how well it matched, as a percentage. A track with gaps gives
+A layer with points or surfaces has a **Tracking** heading, with a row for each. A row gives the
+point's position, or the middle of the surface, on the current frame and how well it matched, as a percentage. A track with gaps gives
 their number instead, and a press goes to the next one.
 
 Its lane shows every followed frame, taller where it matched better. Keys are marked on it.
-Right-click the heading for **Track all** and **Delete all points**.
+Right-click the heading for **Track all** and **Delete all points**, which reads **Delete all**
+when there are surfaces.
+
+## Surfaces
+
+A surface is a screen, a sign, a wall or anything else flat. It goes on the same layers as a
+point.
+
+1. Arm **Track surface**, in the same place in the [toolbar](/panels/toolbar/) as **Track point**.
+2. Drag a box over the surface and let go. A click places a small box instead.
+3. Drag each corner to the corner of the surface. A magnifier shows the pixels under the
+   pointer, and the corner lands exactly there.
+4. Press **Track** under the surface. It is followed both ways from the current frame.
+5. Press **Pin layer** and pick the layer that should go on it.
+
+The edges of a blank screen are enough to follow. Something passing in front is ignored while
+half of the surface still shows, and so are shadows, reflections and any part that is out of the
+picture. Covered further than that, the surface is carried along and picked up again when it
+shows. A screen with a video playing right up to the corners cannot be followed.
+
+The track buttons, **Motion**, keys and gaps work as they do for [points](#the-buttons).
+
+- **Drag** inside a picked surface to move all of it. Where a pinned layer covers it, the layer
+  moves instead. The arrow keys move the surface one pixel, ten with `Shift`.
+- A corner stops before the surface would fold over.
+- **Click** an edge to pick a surface that is not picked.
+- **Grid** draws a grid over the picked surface, which shows whether it leans with the picture.
+
+### Pinning a layer
+
+**Pin layer** ticks the layers pinned to the surface. Pick a ticked one to let it go. It stays
+where it was, at the middle of the surface.
+
+Footage, Solid, Precomp and Sequence layers are stretched to the four corners. Text and Shape
+layers keep their proportions and fit inside. A pinned layer's own **Transform** still works, on
+the plane of the surface, and its effects and masks are drawn before it leans. Pinning turns the
+layer's 3D switch off. With it back on, the layer follows the middle of the surface and does not
+lean.
+
+The surfaces are on the layer's **Parent** menu too. **Track surface on** a layer arms the tool
+there, and the button then reads **Track and pin**. The parent pick whip can be dragged onto a
+surface's row, or onto the surface in the Viewer.
 
 ## 3D camera track
 

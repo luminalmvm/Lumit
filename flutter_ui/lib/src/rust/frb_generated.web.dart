@@ -809,6 +809,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCaptions dco_decode_box_autoadd_bridge_captions(dynamic raw);
 
   @protected
+  BridgeCarried dco_decode_box_autoadd_bridge_carried(dynamic raw);
+
+  @protected
   BridgeClipAngle dco_decode_box_autoadd_bridge_clip_angle(dynamic raw);
 
   @protected
@@ -1082,6 +1085,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeParticleWires dco_decode_box_autoadd_bridge_particle_wires(dynamic raw);
+
+  @protected
+  BridgePinned dco_decode_box_autoadd_bridge_pinned(dynamic raw);
 
   @protected
   BridgePlacementTransform dco_decode_box_autoadd_bridge_placement_transform(
@@ -1661,6 +1667,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeCaptionsOut dco_decode_bridge_captions_out(dynamic raw);
+
+  @protected
+  BridgeCarried dco_decode_bridge_carried(dynamic raw);
 
   @protected
   BridgeChartMatch dco_decode_bridge_chart_match(dynamic raw);
@@ -2564,6 +2573,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePictureSizing dco_decode_bridge_picture_sizing(dynamic raw);
+
+  @protected
+  BridgePinned dco_decode_bridge_pinned(dynamic raw);
 
   @protected
   BridgePlacementTransform dco_decode_bridge_placement_transform(dynamic raw);
@@ -4280,6 +4292,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCaptions? dco_decode_opt_box_autoadd_bridge_captions(dynamic raw);
 
   @protected
+  BridgeCarried? dco_decode_opt_box_autoadd_bridge_carried(dynamic raw);
+
+  @protected
   BridgeClipAngle? dco_decode_opt_box_autoadd_bridge_clip_angle(dynamic raw);
 
   @protected
@@ -4489,6 +4504,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeParticleWires? dco_decode_opt_box_autoadd_bridge_particle_wires(
       dynamic raw);
+
+  @protected
+  BridgePinned? dco_decode_opt_box_autoadd_bridge_pinned(dynamic raw);
 
   @protected
   BridgePlacementTransform?
@@ -5545,6 +5563,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeCarried sse_decode_box_autoadd_bridge_carried(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeClipAngle sse_decode_box_autoadd_bridge_clip_angle(
       SseDeserializer deserializer);
 
@@ -5880,6 +5902,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeParticleWires sse_decode_box_autoadd_bridge_particle_wires(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePinned sse_decode_box_autoadd_bridge_pinned(
       SseDeserializer deserializer);
 
   @protected
@@ -6572,6 +6598,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeCaptionsOut sse_decode_bridge_captions_out(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeCarried sse_decode_bridge_carried(SseDeserializer deserializer);
 
   @protected
   BridgeChartMatch sse_decode_bridge_chart_match(SseDeserializer deserializer);
@@ -7615,6 +7644,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgePictureSizing sse_decode_bridge_picture_sizing(
       SseDeserializer deserializer);
+
+  @protected
+  BridgePinned sse_decode_bridge_pinned(SseDeserializer deserializer);
 
   @protected
   BridgePlacementTransform sse_decode_bridge_placement_transform(
@@ -9681,6 +9713,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeCarried? sse_decode_opt_box_autoadd_bridge_carried(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeClipAngle? sse_decode_opt_box_autoadd_bridge_clip_angle(
       SseDeserializer deserializer);
 
@@ -9924,6 +9960,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeParticleWires? sse_decode_opt_box_autoadd_bridge_particle_wires(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePinned? sse_decode_opt_box_autoadd_bridge_pinned(
       SseDeserializer deserializer);
 
   @protected
@@ -11023,6 +11063,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeCaptions self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_carried(
+      BridgeCarried self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_clip_angle(
       BridgeClipAngle self, SseSerializer serializer);
 
@@ -11365,6 +11409,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_particle_wires(
       BridgeParticleWires self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_pinned(
+      BridgePinned self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_placement_transform(
@@ -12079,6 +12127,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_captions_out(
       BridgeCaptionsOut self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_carried(BridgeCarried self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_chart_match(
@@ -13249,6 +13300,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_picture_sizing(
       BridgePictureSizing self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_pinned(BridgePinned self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_placement_transform(
@@ -15419,6 +15473,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeCaptions? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_carried(
+      BridgeCarried? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_clip_angle(
       BridgeClipAngle? self, SseSerializer serializer);
 
@@ -15661,6 +15719,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_particle_wires(
       BridgeParticleWires? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_pinned(
+      BridgePinned? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_placement_transform(

@@ -315,8 +315,8 @@ fn pictures_moved_back(
 #[must_use]
 pub fn children_moved_back(comp: &Composition, parent: Uuid, corner: (f64, f64)) -> Vec<Op> {
     let children = comp.layers.iter().filter(|c| c.parent == Some(parent));
-    children
-        .flat_map(|c| through_lock(comp.id, c, moved_back(comp.id, c, POSITION, corner)))
+    let free = children.filter(|c| c.pin_fit().is_none());
+    free.flat_map(|c| through_lock(comp.id, c, moved_back(comp.id, c, POSITION, corner)))
         .collect()
 }
 

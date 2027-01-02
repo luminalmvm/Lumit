@@ -196,6 +196,12 @@ impl Drop for OnLayer {
     }
 }
 
+pub(crate) fn frame_near(comp: &crate::model::Composition, t: f64) -> f64 {
+    let frame = ON_FRAME.get().filter(|(id, ..)| *id == comp.id);
+    let near = |f: &f64| (f - t).abs() < comp.frame_seconds();
+    frame.map(|f| f.1).filter(near).unwrap_or(t)
+}
+
 pub(crate) fn on_layer(t: f64) -> Option<Arc<ExpressionContext>> {
     let (context, lt) = ON_LAYER.with_borrow(Clone::clone)?;
     if t == lt {

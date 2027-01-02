@@ -288,8 +288,10 @@ fn kept_in_place(
     let Some(out) = lumit_gpu::composite::invert_place(now).filter(|_| was != now) else {
         return Vec::new();
     };
-    let carry = lumit_gpu::composite::concat_place(out, was);
     let read = lumit_core::model::context_reader(&context, t_comp);
+    let carry = lumit_gpu::composite::concat_place(out, was);
+    let own = own_placement(layer, t_comp, &context);
+    let carry = attach::level(carry, own, layer, t_comp, &read);
     let free = attach::unspun(comp, layer, t_comp, &read).map(|(free, _)| free);
     let path = free.as_ref().map_or(carry, |free| {
         let was = parent_world_placement(comp, free, t_comp, context.clone()).unwrap_or(identity);
@@ -303,7 +305,7 @@ fn kept_in_place(
     let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
     let tr = &layer.transform;
     let at = |p: &lumit_core::anim::Property| p.value_at_with_context(lt, context.clone());
-    let placed = lumit_gpu::composite::concat_place(carry, own_placement(layer, t_comp, &context));
+    let placed = lumit_gpu::composite::concat_place(carry, own);
     let mut to = lumit_gpu::composite::unplace_matrix(
         placed,
         (at(&tr.anchor_x) as f32, at(&tr.anchor_y) as f32),

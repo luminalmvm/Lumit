@@ -113,6 +113,9 @@ impl Collider {
 
     #[must_use]
     pub fn new(edges: Vec<[[f32; 2]; 2]>, to_layer: Place, surface: bool) -> Self {
+        let n = edges.len().max(1) as f64;
+        let middle = |i: usize| edges.iter().map(|e| f64::from(e[0][i])).sum::<f64>() / n;
+        let to_layer = to_layer.level_at((middle(0), middle(1), 0.0));
         let (edges, from_layer) = match to_layer.invert() {
             Some(back) => (edges, back),
             None => (Vec::new(), to_layer),
@@ -156,6 +159,7 @@ impl Collider {
         let floor = Place {
             m: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
             t: (0.0, y, 0.0),
+            lean: crate::camera::UPRIGHT,
         };
         let to_layer = match world.invert() {
             Some(back) => floor.within(&back),

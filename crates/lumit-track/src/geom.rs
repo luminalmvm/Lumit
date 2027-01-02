@@ -212,7 +212,7 @@ pub(crate) fn median(v: &mut [f64]) -> Option<f64> {
     })
 }
 
-pub(crate) fn mul3(a: &Mat3, b: &Mat3) -> Mat3 {
+pub fn mul3(a: &Mat3, b: &Mat3) -> Mat3 {
     let mut out = [[0.0f64; 3]; 3];
     for (r, row) in out.iter_mut().enumerate() {
         for (c, cell) in row.iter_mut().enumerate() {

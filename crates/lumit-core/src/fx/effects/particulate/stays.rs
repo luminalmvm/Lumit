@@ -60,6 +60,7 @@ pub fn space(doc: &Arc<Document>, comp: &Composition, layer: &Layer) -> Place {
     Place {
         m: [[k, 0.0, 0.0], [0.0, k, 0.0], [0.0, 0.0, k]],
         t: (at.0 - k * ax, at.1 - k * ay, at.2 - k * az),
+        lean: crate::camera::UPRIGHT,
     }
 }
 
@@ -94,7 +95,10 @@ pub fn carries(
     times: [f64; 2],
 ) -> Option<[Place; 2]> {
     let back = space(doc, comp, layer).invert()?;
-    let made = times.map(|t| world(doc, comp, layer, t).0.within(&back));
+    let made = times.map(|t| {
+        let (at, [x, y, z]) = world(doc, comp, layer, t);
+        at.within(&back).level_at((x, y, z))
+    });
     (!made.iter().all(still)).then_some(made)
 }
 
