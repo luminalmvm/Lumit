@@ -130,6 +130,11 @@ mod tests {
     }
 
     fn carries_on(format: ExportFormat, ext: &str, crashed: bool) {
+        let missing = matches!(format, ExportFormat::Video(codec) if !codec.in_this_build());
+        if cfg!(target_os = "macos") && missing {
+            eprintln!("skipped: this FFmpeg has no encoder for {format:?}");
+            return;
+        }
         let (mut doc, comp) = solid_doc(64, 48);
         if let Some(ProjectItem::Composition(c)) = Arc::make_mut(&mut doc).item_mut(comp) {
             Arc::make_mut(c).layers[0].out_point = CompTime(Rational::new(47, 30).unwrap());
@@ -175,10 +180,6 @@ mod tests {
         let why = ended.unwrap_err();
         if why.starts_with("export renderer:") {
             lumit_gpu::no_adapter();
-            return;
-        }
-        if cfg!(target_os = "macos") && why.contains("no working HAP") {
-            eprintln!("skipped: {why}");
             return;
         }
         let left = if crashed {

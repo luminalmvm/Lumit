@@ -70,6 +70,7 @@ strip = "none"
 inherits = "dev"
 opt-level = 0
 debug = 0
+strip = "none"
 incremental = false
 
 [profile.quick.package."*"]
